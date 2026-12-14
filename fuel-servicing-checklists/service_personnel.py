@@ -22,6 +22,40 @@ R_NUMBER = re.compile(r"\bR-?(\d+)")
 # Hot refueling chapters written for particular aircraft, from the chapter titles.
 AIRCRAFT = [("E-?4-?B", "E-4B"), ("HELICOPTER", "helicopters")]
 
+# Job codes (Air Force Specialty Codes) as (file, code, role as the checklist prints it, wording that finds it in a chapter).
+# CL-4 prints a code beside the role in the chapter itself. CL-5 prints its codes once, in the chapter 3 team list
+# ("Hydrant Servicing Vehicle Operator (2F0X1)"), so a CL-5 chapter gets a code when it names that same role.
+CODES = [
+    (CL4, "2F0X1", "fuels specialist", r"2F0X1 fuels specialist"),
+    (CL4, "2F0X1", "vehicle operator", r"vehicle operator \(2F0X1\)"),
+    (CL4, "2F0X1", "refueling operators", r"refueling operators \(2F0X1\)"),
+    # CL-4 chapter 2 prints the code with no role: "available 2F0X1 (or civilian equivalent)".
+    (CL4, "2F0X1", "", r"available 2F0X1"),
+    (CL4, "2A3X3", "Refueling Supervisor", r"Refueling Supervisor \(2A3X3\)"),
+    (CL4, "2AXXX", "Aircraft Turnaround Supervisor", r"Aircraft Turnaround Supervisor \(2AXXX\)"),
+    (CL5, "2F0X1", "Hydrant Servicing Vehicle Operator", r"Hydrant Servicing Vehicle (\(HSV\) )?Operator|HSV Operator"),
+    (CL5, "2A5X1 or other authorized AFSC", "Aircraft Servicing Supervisor", r"Aircraft Servicing Supervisor"),
+    (CL5, "2A5X1 or other authorized AFSC", "Aircraft Servicing Crew", r"Aircraft Servicing (Supervisor/)?Crew"),
+]
+
+# Sentences that say who a chapter is written for and what they must hold, as (file, wording that finds the sentence,
+# who with the job code if the sentence prints one, the requirement as worded). The first one found in a chapter is used,
+# so the general "qualified personnel" comes last.
+AS_DIRECTED = "in accordance with TO 00-25-172 and MAJCOM directives"
+CERTIFICATIONS = [
+    (CL4, r"2F0X1 fuels specialist who is certified to hot refuel aircraft", "2F0X1 (fuels specialist)",
+     f"certified to hot refuel aircraft {AS_DIRECTED}"),
+    (CL4, r"2F0X1 fuels specialist who is certified to perform hot Integrated Combat Turnarounds", "2F0X1 (fuels specialist)",
+     f"certified to perform hot Integrated Combat Turnarounds (ICT) {AS_DIRECTED}"),
+    (CL4, r"CSO-qualified fuels specialists", "none printed (fuels specialists)", "CSO-qualified"),
+    (CL4, r"Qualified E4-B hot refueling specialists", "none printed (E4-B hot refueling specialists)", "Qualified"),
+    (CL5, r"Qualified E-4B hot refueling fuel specialists", "none printed (E-4B hot refueling fuel specialists)", "Qualified"),
+    (CL5, r"qualified fuels specialists who are thoroughly knowledgeable in ICT procedures", "none printed (fuels specialists)",
+     "qualified and thoroughly knowledgeable in ICT procedures"),
+    (CL4, r"for use by qualified personnel", "none printed (qualified personnel)", "for use by qualified personnel"),
+    (CL5, r"for use by qualified personnel", "none printed (qualified personnel)", "for use by qualified personnel"),
+]
+
 # People the checklists name who are not counted: outside parties, the aircraft's own crew and passengers, and
 # general terms such as "all personnel".
 NOT_COUNTED = {
@@ -74,6 +108,26 @@ def stated_team_size(rows):
     return None
 
 
+def codes_named(checklist, rows):
+    text = " ".join(rows["Sentence"])
+    roles_by_code = {}
+    for file, code, role, wording in CODES:
+        if file == checklist and re.search(wording, text, re.IGNORECASE):
+            roles_by_code.setdefault(code, [])
+            if role:
+                roles_by_code[code].append(role)
+    # The code first, then the roles it goes with in brackets: "2A3X3 (Refueling Supervisor)".
+    return "; ".join(f"{code} ({', '.join(roles)})" if roles else code for code, roles in roles_by_code.items())
+
+
+def certification_stated(checklist, rows):
+    text = " ".join(rows["Sentence"])
+    for file, wording, who, requirement in CERTIFICATIONS:
+        if file == checklist and re.search(wording, text):
+            return who, requirement
+    return "", ""
+
+
 def equipment_named(checklist, chapter, rows):
     if checklist == CL5:
         # The whole checklist is written for one vehicle: "Aircraft Fuel Servicing with the R-12 Hydrant Servicing Vehicle".
@@ -97,12 +151,18 @@ for checklist, path in [(CL4, cl4_path), (CL5, cl5_path)]:
             if service == "Hot refueling" and re.search(wording, chapter):
                 service = f"{service}, {aircraft}"
         size = stated_team_size(rows)
+        roles = crew_roles(checklist, chapter, rows)
+        certified, certification = certification_stated(checklist, rows)
         table.append({
             "Service": service,
             "File": checklist,
             "Equipment": equipment_named(checklist, chapter, rows),
             # A team size stated in the chapter is used; otherwise the crew roles the chapter names are counted.
-            "People": size or len(crew_roles(checklist, chapter, rows)),
+            "People": size or len(roles),
+            "Personnel": "; ".join(roles),
+            "Codes": codes_named(checklist, rows),
+            "Certified personnel": certified,
+            "Certification": certification,
             "Stated in TO": "Yes" if size else "No",
         })
 
@@ -114,7 +174,7 @@ with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
     sheet.auto_filter.ref = sheet.dimensions
     for cell in sheet[1]:
         cell.font = Font(bold=True)
-    for letter, width in {"A": 30, "B": 20, "C": 26, "D": 10, "E": 14}.items():
+    for letter, width in {"A": 30, "B": 20, "C": 26, "D": 10, "E": 80, "F": 90, "G": 46, "H": 90, "I": 14}.items():
         sheet.column_dimensions[letter].width = width
 
 print(f"{len(table)} rows written to {output_path}")
