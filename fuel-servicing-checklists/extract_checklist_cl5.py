@@ -430,7 +430,7 @@ only_highlighted_chapters = False
 # False leaves out the sections headed "... EMERGENCY SHUTDOWN PROCEDURES".
 include_emergency = False
 # Servicing types to leave out.
-left_out = ["Emergency shutdown", "Defueling", "Rapid defueling"]
+left_out = ["Emergency shutdown", "Defueling", "Rapid defueling", "Concurrent servicing (cargo and passenger)"]
 
 sentences = pd.DataFrame(finish_rows(read_checklist(pdf_path)))
 sentences["Chapter"] = sentences["Section title"].str.split(":").str[0]
