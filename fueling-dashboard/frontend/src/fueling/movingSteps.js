@@ -1,0 +1,165 @@
+import { DAY, isRefillStep } from './format';
+import { visitsByTail, visitsOfUnit } from './plan';
+
+export const AT_AIRCRAFT = 'at aircraft';
+export const PUMPING = 'pumping';
+export const DRIVE_TO = 'drive to';
+export const AT_FILLSTAND = 'at fillstand';
+export const DRIVE_BACK = 'drive back';
+
+export const MARKER_W = 88;
+export const MARKER_H = 20;
+export const MARKER_GAP = 8;
+export const TILE_W = 64;
+export const TILE_H = 44;
+export const stepColors = { setup: '#e6eef4', pump: '#5fb0e6', trip: '#c9a14a', idle: '#6f8a9e' };
+
+function stepWhere([kind, , label]) {
+  if (kind === 'pumping') return PUMPING;
+  if (label.startsWith('Drive to')) return DRIVE_TO;
+  if (label.startsWith('Drive back')) return DRIVE_BACK;
+  if (isRefillStep(kind)) return AT_FILLSTAND;
+  return AT_AIRCRAFT;
+}
+
+export function stepColor(where) {
+  if (where === PUMPING) return stepColors.pump;
+  if (where === AT_AIRCRAFT) return stepColors.setup;
+  return stepColors.trip;
+}
+
+// "MH-2 with Y-adapter #1 · hose 2" -> "MH-2 #1"
+export const shortName = (label) => `${label.split(' ')[0]} #${label.split('#')[1].split(' ')[0]}`;
+
+const gallonsIn = (text) => Number((text.match(/([\d,]+) gal/) || ['', '0'])[1].replace(/,/g, ''));
+
+function timedSteps(visit) {
+  const timed = [];
+  let at = visit.pre_start;
+  visit.pre_segs.forEach((seg) => {
+    timed.push({ from: at, to: at + seg[1], seg });
+    at += seg[1];
+  });
+  at = visit.start;
+  visit.segs.forEach((seg) => {
+    timed.push({ from: at, to: at + seg[1], seg });
+    at += seg[1];
+  });
+  return timed;
+}
+
+export function buildSteps(result, aircraftTypes) {
+  const tails = result.tails;
+  const byTail = visitsByTail(result);
+  const done = [];
+  const aircraftSteps = tails.map((tail, aircraft) =>
+    byTail[tail].flatMap((visit) => {
+      done.push({ time: visit.aircraft_done, aircraft });
+      return timedSteps(visit)
+        .filter(({ from, to }) => to > from)
+        .map(({ from, to, seg }) => ({ from, to, name: seg[2], who: visit.unit, tail }));
+    }),
+  );
+
+  const units = result.units.filter((unit) => visitsOfUnit(result, unit.label).length);
+  const steps = {};
+  units.forEach((unit) => {
+    steps[unit.label] = visitsOfUnit(result, unit.label)
+      .flatMap((visit) => {
+        const points = (aircraftTypes[visit.aircraft] || {}).points || 1;
+        const hoses = visit.paired || unit.lanes > 1 ? 1 : Math.min(unit.connections || 1, points);
+        const gpm = Math.round(visit.paired ? visit.gpm / 2 : visit.gpm);
+        return timedSteps(visit).map(({ from, to, seg }) => ({
+          from,
+          to,
+          where: stepWhere(seg),
+          aircraft: tails.indexOf(visit.tail),
+          name: seg[2],
+          gallons: seg[0] === 'pumping' || seg[0] === 'fill' ? gallonsIn(seg[2]) : 0,
+          fill: seg[0] === 'fill',
+          hoses,
+          gpm,
+        }));
+      })
+      .sort((a, b) => a.from - b.from);
+  });
+
+  return {
+    tails,
+    units,
+    steps,
+    aircraftSteps,
+    done,
+    log: aircraftSteps.flat().sort((a, b) => a.from - b.from),
+    capacity: units.map((unit) => (unit.is_truck ? unit.capacity : 0)),
+    end: Math.min(DAY, Math.max(0, ...done.map((item) => item.time))),
+  };
+}
+
+export function layoutMap(data, width, fillstands) {
+  const truckCount = data.capacity.filter((capacity) => capacity > 0).length;
+  const perStand = fillstands ? Math.ceil(truckCount / fillstands) : 0;
+  const standGap = Math.max(70, 36 + perStand * (MARKER_H + MARKER_GAP));
+  const left = fillstands ? MARKER_W + 40 : 10;
+  const columnWidth = MARKER_W + 14;
+  const rowHeight = TILE_H + 24 + 2 * (MARKER_H + MARKER_GAP) + 8;
+  const perRow = Math.max(1, Math.floor((width - left - 10) / columnWidth));
+
+  const spots = [];
+  const typeLabels = [];
+  let y = 20;
+  [...new Set(data.tails.map((tail) => tail.split(' #')[0]))].forEach((type) => {
+    typeLabels.push({ type, x: left, y });
+    const ofType = data.tails.filter((tail) => tail.split(' #')[0] === type);
+    ofType.forEach((tail, i) => {
+      spots[data.tails.indexOf(tail)] = {
+        x: left + (i % perRow) * columnWidth + columnWidth / 2,
+        y: y + 8 + Math.floor(i / perRow) * rowHeight + TILE_H / 2,
+      };
+    });
+    y += 8 + Math.ceil(ofType.length / perRow) * rowHeight;
+  });
+
+  const stands = [];
+  for (let i = 0; i < fillstands; i++) stands.push({ x: 14 + MARKER_W / 2, y: 26 + i * standGap });
+  return { spots, stands, typeLabels, height: Math.max(y, fillstands * standGap + 10) };
+}
+
+export function statesAt(data, t) {
+  const pumpedInto = data.tails.map(() => []);
+  let pumpingNow = 0;
+  let refills = 0;
+  const states = data.units.map((unit, k) => {
+    const list = data.steps[unit.label];
+    const state = { place: 'aircraft', aircraft: list[0].aircraft, current: null, part: 0, fuel: data.capacity[k] };
+    for (const step of list) {
+      if (step.from > t) break;
+      const part = Math.min(1, (t - step.from) / Math.max(1, step.to - step.from));
+      if (step.where === PUMPING) {
+        state.fuel -= step.gallons * part;
+        pumpedInto[step.aircraft].push({ from: step.from, gallons: step.gallons * part, flowing: t < step.to });
+      }
+      if (step.fill) state.fuel += step.gallons * part;
+      if (step.where === DRIVE_TO) refills += 1;
+      const atStand = step.where === DRIVE_TO || step.where === AT_FILLSTAND;
+      if (t >= step.to) {
+        state.place = atStand ? 'fillstand' : 'aircraft';
+        state.aircraft = step.aircraft;
+        continue;
+      }
+      state.cameFrom = state.place;
+      state.cameFromAircraft = state.aircraft;
+      state.current = step;
+      state.part = part;
+      state.aircraft = step.aircraft;
+      if (step.where === DRIVE_TO) state.place = 'to fillstand';
+      else if (step.where === AT_FILLSTAND) state.place = 'fillstand';
+      else if (step.where === DRIVE_BACK) state.place = 'back';
+      else state.place = 'aircraft';
+      if (step.where === PUMPING) pumpingNow += 1;
+      break;
+    }
+    return state;
+  });
+  return { states, pumpedInto, pumpingNow, refills };
+}
