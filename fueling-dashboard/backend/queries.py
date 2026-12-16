@@ -1,4 +1,5 @@
-# Table and column names are listed in schema.sql.
+# Table and column names are listed in schema.sql. In ATHENA the airfield columns come from airfield_info_airfield;
+# point the airfield queries there once its table name and key column are confirmed.
 import os
 
 import psycopg
@@ -19,6 +20,7 @@ def airfield(icao):
         return conn.execute(
             """
             SELECT icao, name, fuel_type, fighter_rated,
+                   fuel_dispensing_method AS dispensing_method,
                    fuel_dispersal_rate_pgh AS dispersal_gph,
                    gal_on_hand AS fuel_on_hand
             FROM airfields

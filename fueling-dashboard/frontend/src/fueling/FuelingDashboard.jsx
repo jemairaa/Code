@@ -50,6 +50,10 @@ function planRequest({ icao, aircraftRows, equipment, people, perEquipment, fuel
       name: row.name,
       quantity: toNumber(row.quantity),
       sorties: toNumber(row.sorties),
+      sortie_minutes: toNumber(row.sortie_minutes),
+      sortie_lengths: row.sortie_lengths
+        ? row.sortie_lengths.map((lengths) => lengths.map((value) => (value === '' ? null : Number(value))))
+        : null,
       cool_down: toNumber(row.cool_down),
       priority: row.priority === '' ? null : toNumber(row.priority),
     })),
@@ -129,6 +133,7 @@ export default function FuelingDashboard() {
   const result = results ? results[selectedMethod] : null;
   const totalLoads = request.aircraft.reduce((sum, row) => sum + row.quantity * row.sorties, 0);
   const airfieldName = airfield ? airfield.name : 'this airfield';
+  const aircraftNames = [...new Set(aircraftRows.map((row) => row.name))];
 
   return (
     <div className="fueling-layout">
@@ -145,9 +150,10 @@ export default function FuelingDashboard() {
           onFuelingOrderChange={setFuelingOrder}
         />
         <EquipmentStep
+          airfield={airfield}
           equipment={equipment}
           onChange={setEquipment}
-          aircraftNames={[...new Set(aircraftRows.map((row) => row.name))]}
+          aircraftNames={aircraftNames}
           aircraftTypes={aircraftTypes}
         />
         <PersonnelStep
@@ -156,7 +162,7 @@ export default function FuelingDashboard() {
           perEquipment={perEquipment}
           onPerEquipmentChange={setPerEquipment}
           equipment={equipment}
-          aircraftNames={[...new Set(aircraftRows.map((row) => row.name))]}
+          aircraftNames={aircraftNames}
           aircraftTypes={aircraftTypes}
         />
       </div>
@@ -169,11 +175,11 @@ export default function FuelingDashboard() {
           <>
             <AnswerBox result={result} />
             <MethodTabs results={results} selected={selectedMethod} onSelect={setSelectedMethod} />
-            <Timeline result={result} clock={clock} onClockChange={setClock} />
+            <Timeline result={result} aircraftTypes={aircraftTypes} clock={clock} onClockChange={setClock} />
             <MovingView result={result} aircraftTypes={aircraftTypes} clock={clock} onClockChange={setClock} />
           </>
         ) : (
-          <p className="note">Working it out...</p>
+          <p className="note">Calculating the plan...</p>
         )}
       </div>
       <Tooltip />

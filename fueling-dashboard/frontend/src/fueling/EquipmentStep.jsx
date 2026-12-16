@@ -1,11 +1,11 @@
 import StepBox from './StepBox';
 import { newId } from './format';
-import { noneCanUse, whoCantUse } from './equipment';
+import { hasNoHydrant, hydrantEquipment, noneCanUse, whoCantUse } from './equipment';
 import { defaultTimes, equipmentCatalog, timeFields, truckOnlyFields } from './reference';
 
 function TimesBox({ category, times, onChange }) {
   if (!category || category === 'Fillstands') return null;
-  const fields = timeFields.filter(([key]) => !truckOnlyFields.includes(key) || category === 'Truck / refueler');
+  const fields = timeFields.filter(([key]) => !truckOnlyFields.includes(key) || category === 'Fuel servicing vehicles');
   return (
     <div className="times">
       <span className="times-label">Times (min)</span>
@@ -25,8 +25,11 @@ function TimesBox({ category, times, onChange }) {
   );
 }
 
-export default function EquipmentStep({ equipment, onChange, aircraftNames, aircraftTypes }) {
+export default function EquipmentStep({ airfield, equipment, onChange, aircraftNames, aircraftTypes }) {
   const usedCategories = equipment.map((group) => group.category);
+  const noHydrant = hasNoHydrant(airfield);
+  const noHydrantHere = (name) => noHydrant && hydrantEquipment.includes(name);
+  const onlyHydrant = (category) => (equipmentCatalog[category] || []).every((name) => hydrantEquipment.includes(name));
 
   function updateGroup(groupId, change) {
     onChange(equipment.map((group) => (group.id === groupId ? { ...group, ...change(group) } : group)));
@@ -53,7 +56,8 @@ export default function EquipmentStep({ equipment, onChange, aircraftNames, airc
   }
 
   // Equipment none of the selected aircraft can use is grayed out. If only some can't, they're named.
-  const isUnusable = (category, name) => noneCanUse(aircraftTypes, aircraftNames, category, name);
+  const isUnusable = (category, name) =>
+    noHydrantHere(name) || noneCanUse(aircraftTypes, aircraftNames, category, name);
 
   const summaryGroups = equipment
     .map((group) => {
@@ -63,16 +67,26 @@ export default function EquipmentStep({ equipment, onChange, aircraftNames, airc
       return items.length ? `${group.category}: ${items.join(', ')}` : null;
     })
     .filter(Boolean);
-  const unusable = equipment.flatMap((group) =>
-    group.items.filter((item) => item.name && isUnusable(group.category, item.name)).map((item) => item.name),
+  const listed = equipment.flatMap((group) =>
+    group.items.filter((item) => item.name).map((item) => [group.category, item]),
   );
+  const unusable = listed
+    .filter(([category, item]) => !noHydrantHere(item.name) && isUnusable(category, item.name))
+    .map(([, item]) => item.name);
+  const lockedOut = listed.filter(([, item]) => noHydrantHere(item.name)).map(([, item]) => item.name);
   const summary = (
     <>
       {summaryGroups.join(' · ') || 'No equipment entered'}
       {unusable.length > 0 && (
         <>
           <br />
-          <span className="bad">The selected aircraft can't use: {unusable.join(', ')}</span>
+          <span className="bad">Not compatible with the selected aircraft: {unusable.join(', ')}</span>
+        </>
+      )}
+      {lockedOut.length > 0 && (
+        <>
+          <br />
+          <span className="bad">Not available at this airfield (no hydrant system): {lockedOut.join(', ')}</span>
         </>
       )}
     </>
@@ -81,9 +95,15 @@ export default function EquipmentStep({ equipment, onChange, aircraftNames, airc
   return (
     <StepBox title="3. Fuel equipment at airfield" summary={summary}>
       <p className="note">
-        From fuel_airfield_points, matched on ICAO. Edit to match what you have. Each piece of equipment has its own
-        times.
+        Loaded from fuel_airfield_points for the selected airfield. Edit the values as needed. Each piece of equipment
+        has its own times.
       </p>
+      {noHydrant && (
+        <p className="note warn-note">
+          This airfield has no hydrant system (fuel dispensing method: {airfield.dispensing_method}). Hydrant pits,
+          R-12s and hose carts are not available.
+        </p>
+      )}
 
       {equipment.map((group) => {
         const picked = group.items.map((item) => item.name);
@@ -98,7 +118,13 @@ export default function EquipmentStep({ equipment, onChange, aircraftNames, airc
               >
                 <option value="">Choose category</option>
                 {Object.keys(equipmentCatalog).map((category) => (
-                  <option key={category} disabled={category !== group.category && usedCategories.includes(category)}>
+                  <option
+                    key={category}
+                    disabled={
+                      category !== group.category &&
+                      (usedCategories.includes(category) || (noHydrant && onlyHydrant(category)))
+                    }
+                  >
                     {category}
                   </option>
                 ))}
@@ -123,8 +149,8 @@ export default function EquipmentStep({ equipment, onChange, aircraftNames, airc
                     <th>Equipment</th>
                     <th>Units</th>
                     <th>Connections per unit</th>
-                    <th>GPM per unit</th>
-                    <th>GPM per connection</th>
+                    <th>Max GPM per unit</th>
+                    <th>Max GPM per connection</th>
                     <th>Capacity (gal)</th>
                     <th />
                   </tr>
@@ -134,8 +160,9 @@ export default function EquipmentStep({ equipment, onChange, aircraftNames, airc
                     const cannot = item.name ? whoCantUse(aircraftTypes, aircraftNames, group.category, item.name) : [];
                     const unusableRow = item.name && isUnusable(group.category, item.name);
                     let note = '';
-                    if (unusableRow) note = "The selected aircraft can't use this";
-                    else if (cannot.length) note = `${cannot.join(', ')} can't use this`;
+                    if (noHydrantHere(item.name)) note = 'Not available. This airfield has no hydrant system.';
+                    else if (unusableRow) note = `Not compatible with ${cannot.join(', ')}. Excluded from the plan.`;
+                    else if (cannot.length) note = `Not compatible with ${cannot.join(', ')}.`;
                     const field = (key) => (
                       <input
                         type="number"
@@ -154,7 +181,10 @@ export default function EquipmentStep({ equipment, onChange, aircraftNames, airc
                           >
                             <option value="">Choose equipment</option>
                             {choices.map((choice) => (
-                              <option key={choice} disabled={choice !== item.name && picked.includes(choice)}>
+                              <option
+                                key={choice}
+                                disabled={choice !== item.name && (picked.includes(choice) || noHydrantHere(choice))}
+                              >
                                 {choice}
                               </option>
                             ))}
@@ -216,28 +246,6 @@ export default function EquipmentStep({ equipment, onChange, aircraftNames, airc
       >
         + Add category
       </button>
-
-      <details className="how">
-        <summary>Flow rules from TO 00-25-172</summary>
-        <ul className="caveats">
-          <li>
-            A hose cart (MH-2 series) may be equipped with a Y-adapter to refuel two aircraft at the same time (TO
-            00-25-172, 1.2.19).
-          </li>
-          <li>
-            Normally only one refueling truck at a time services an Air Force aircraft. R-11s may multiple-source refuel
-            any aircraft with more than one single point refueling receptacle (TO 4.3, 4.3.1).
-          </li>
-          <li>
-            First fill of new or recently repaired aircraft fuel tanks with foam (bladder tanks) uses a reduced flow
-            rate; with a hydrant system, only one hydrant pump runs (TO 4.6).
-          </li>
-          <li>
-            Maximum flow by nozzle/hose diameter for static safety; these limits don't apply to fuel with at least 50 CU
-            of additive (TO 2.6).
-          </li>
-        </ul>
-      </details>
     </StepBox>
   );
 }

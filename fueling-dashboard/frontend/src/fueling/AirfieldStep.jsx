@@ -22,7 +22,7 @@ export default function AirfieldStep({ airfields, icao, airfield, onChange }) {
     onChange(match ? match.icao : '');
   }
 
-  const summary = icao && airfield ? `${airfield.name} · ${fuelOnHandText(airfield)}` : 'No airfield picked';
+  const summary = icao && airfield ? `${airfield.name} · ${fuelOnHandText(airfield)}` : 'No airfield selected';
 
   return (
     <StepBox title="1. Airfield" summary={summary}>
@@ -44,10 +44,11 @@ export default function AirfieldStep({ airfields, icao, airfield, onChange }) {
         <p className="facts">
           <strong>{fuelOnHandText(airfield)}</strong> · Fuel <strong>{airfield.fuel_type}</strong> ·{' '}
           {airfield.fighter_rated ? 'fighter rated' : 'not fighter rated'} · dispersal{' '}
-          <strong>{gallons(airfield.dispersal_gph)} gal/h</strong>
+          <strong>{gallons(airfield.dispersal_gph)} gal/h</strong> · fuel dispensing method{' '}
+          <strong>{airfield.dispensing_method || 'not in the data'}</strong>
         </p>
       ) : (
-        <p className="facts">Pick an airfield to see its fuel facts.</p>
+        <p className="facts">Select an airfield to view its fuel information.</p>
       )}
     </StepBox>
   );

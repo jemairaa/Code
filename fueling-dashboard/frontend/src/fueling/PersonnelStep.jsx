@@ -3,6 +3,11 @@ import StepBox from './StepBox';
 import { enteredEquipment, noneCanUse } from './equipment';
 import { allPositions, positionsForEquipment } from './reference';
 
+// "A", "A and B", "A, B and C"
+function listInWords(names) {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 export default function PersonnelStep({
   people,
   onPeopleChange,
@@ -48,7 +53,7 @@ export default function PersonnelStep({
   return (
     <StepBox title="4. Personnel" summary={summary}>
       <label className="inline-field">
-        People per piece of equipment (for now)
+        People per piece of equipment
         <input type="number" min="1" value={perEquipment} onChange={(e) => onPerEquipmentChange(e.target.value)} />
       </label>
       <p className="note">
@@ -78,7 +83,9 @@ export default function PersonnelStep({
         );
       })}
 
-      {noRoles.length > 0 && <p className="note">The checklists don't name roles for: {noRoles.join(', ')}.</p>}
+      {noRoles.length > 0 && (
+        <p className="note">CL-4 and CL-5 do not list personnel for the {listInWords(noRoles)}.</p>
+      )}
 
       <select
         className="add-position"

@@ -9,7 +9,7 @@ export const DRIVE_BACK = 'drive back';
 
 export const MARKER_W = 88;
 export const MARKER_H = 20;
-export const MARKER_GAP = 8;
+export const MARKER_GAP = 18;
 export const TILE_W = 64;
 export const TILE_H = 44;
 export const stepColors = { setup: '#e6eef4', pump: '#5fb0e6', trip: '#c9a14a', idle: '#6f8a9e' };
@@ -28,10 +28,18 @@ export function stepColor(where) {
   return stepColors.trip;
 }
 
-// "MH-2 with Y-adapter #1 · hose 2" -> "MH-2 #1"
-export const shortName = (label) => `${label.split(' ')[0]} #${label.split('#')[1].split(' ')[0]}`;
+// "Hose Cart (MH-2 Series) #1 · hose 2" becomes "MH-2 #1". "R-11 #3" stays the same.
+export function shortName(label) {
+  const type = label.includes('MH-2') ? 'MH-2' : label.split(' ')[0];
+  const number = label.split('#')[1].split(' ')[0];
+  return `${type} #${number}`;
+}
 
-const gallonsIn = (text) => Number((text.match(/([\d,]+) gal/) || ['', '0'])[1].replace(/,/g, ''));
+// "Pumping 1,100 gal" gives 1100.
+function gallonsIn(stepName) {
+  const match = stepName.match(/([\d,]+) gal/);
+  return match ? Number(match[1].replace(/,/g, '')) : 0;
+}
 
 function timedSteps(visit) {
   const timed = [];
@@ -55,9 +63,16 @@ export function buildSteps(result, aircraftTypes) {
   const aircraftSteps = tails.map((tail, aircraft) =>
     byTail[tail].flatMap((visit) => {
       done.push({ time: visit.aircraft_done, aircraft });
-      return timedSteps(visit)
+      const steps = timedSteps(visit)
         .filter(({ from, to }) => to > from)
         .map(({ from, to, seg }) => ({ from, to, name: seg[2], who: visit.unit, tail }));
+      // Flying the sortie and cooling down are the aircraft's own steps, with no equipment.
+      const landed = visit.ready - visit.cool_down;
+      if (visit.cool_down) steps.unshift({ from: landed, to: visit.ready, name: 'Cool down', who: '', tail });
+      if (visit.sortie_minutes) {
+        steps.unshift({ from: landed - visit.sortie_minutes, to: landed, name: 'Flying the sortie', who: '', tail });
+      }
+      return steps;
     }),
   );
 
@@ -92,6 +107,11 @@ export function buildSteps(result, aircraftTypes) {
     done,
     log: aircraftSteps.flat().sort((a, b) => a.from - b.from),
     capacity: units.map((unit) => (unit.is_truck ? unit.capacity : 0)),
+    // People: the same crew stays with its piece of equipment all day. A hose cart's crew shows on its first hose.
+    perEquipment: result.per_equipment || 1,
+    available: result.available,
+    staffedPieces: new Set(result.units.filter((unit) => unit.staffed).map((unit) => unit.piece_label)).size,
+    crewShown: units.map((unit) => unit.label === unit.piece_label || unit.label.endsWith(' · hose 1')),
     end: Math.min(DAY, Math.max(0, ...done.map((item) => item.time))),
   };
 }
@@ -102,7 +122,7 @@ export function layoutMap(data, width, fillstands) {
   const standGap = Math.max(70, 36 + perStand * (MARKER_H + MARKER_GAP));
   const left = fillstands ? MARKER_W + 40 : 10;
   const columnWidth = MARKER_W + 14;
-  const rowHeight = TILE_H + 24 + 2 * (MARKER_H + MARKER_GAP) + 8;
+  const rowHeight = TILE_H + 24 + 2 * (MARKER_H + MARKER_GAP) + 16;
   const perRow = Math.max(1, Math.floor((width - left - 10) / columnWidth));
 
   const spots = [];
@@ -122,11 +142,13 @@ export function layoutMap(data, width, fillstands) {
 
   const stands = [];
   for (let i = 0; i < fillstands; i++) stands.push({ x: 14 + MARKER_W / 2, y: 26 + i * standGap });
-  return { spots, stands, typeLabels, height: Math.max(y, fillstands * standGap + 10) };
+  const height = Math.max(y, fillstands * standGap + 10);
+  return { spots, stands, typeLabels, notWorking: { x: 10, y: height + 10 }, height: height + 70 };
 }
 
 export function statesAt(data, t) {
   const pumpedInto = data.tails.map(() => []);
+  const workingPieces = new Set();
   let pumpingNow = 0;
   let refills = 0;
   const states = data.units.map((unit, k) => {
@@ -150,6 +172,7 @@ export function statesAt(data, t) {
       state.cameFrom = state.place;
       state.cameFromAircraft = state.aircraft;
       state.current = step;
+      workingPieces.add(data.units[k].piece_label);
       state.part = part;
       state.aircraft = step.aircraft;
       if (step.where === DRIVE_TO) state.place = 'to fillstand';
@@ -161,5 +184,12 @@ export function statesAt(data, t) {
     }
     return state;
   });
-  return { states, pumpedInto, pumpingNow, refills };
+  return {
+    states,
+    pumpedInto,
+    pumpingNow,
+    refills,
+    workingPieces,
+    peopleWorking: workingPieces.size * data.perEquipment,
+  };
 }

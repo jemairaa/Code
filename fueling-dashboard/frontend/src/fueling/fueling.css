@@ -123,11 +123,6 @@
   margin: 8px 0 0;
   line-height: 1.45;
 }
-.fueling-layout .caveats {
-  margin: 8px 0 0;
-  padding-left: 18px;
-  line-height: 1.45;
-}
 .fueling-layout .legend {
   display: flex;
   flex-wrap: wrap;
@@ -356,8 +351,12 @@
 .fueling-layout tr.item-times.unusable .times {
   opacity: 0.4;
 }
+.fueling-layout .warn-note {
+  color: #f0c36d;
+}
 .fueling-layout tr.unusable .use-note {
-  color: #9db3c4;
+  color: #ff8a7a;
+  font-weight: 700;
 }
 .fueling-layout tr.item-times td {
   border-top: none;
@@ -661,6 +660,12 @@
 .fueling-layout .refill {
   background: #c9a14a;
 }
+.fueling-layout .flying {
+  background: #c3b4ea;
+}
+.fueling-layout .cooling {
+  background: #9fd3c7;
+}
 .fueling-layout .waiting {
   background: repeating-linear-gradient(135deg, #e0565b 0 3px, transparent 3px 7px);
   border: 1px solid #e0565b;
@@ -899,4 +904,62 @@
 .fueling-layout .tl-tip strong {
   display: block;
   font-size: 13px;
+}
+
+.fueling-layout .icon {
+  flex: none;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+.fueling-layout .visit .icon {
+  position: absolute;
+  left: 3px;
+  top: 4px;
+  margin: 0;
+}
+.fueling-layout .visit-name.after-icon {
+  left: 20px;
+}
+.fueling-layout .icon-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: #b8cad7;
+}
+
+.fueling-layout .sortie-line {
+  margin-top: 4px;
+  color: #9db3c4;
+  font-size: 12px;
+}
+.fueling-layout .link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: #7cc0ef;
+  font-size: 12px;
+  cursor: pointer;
+}
+.fueling-layout .sortie-lengths {
+  margin: 6px 0 4px;
+}
+.fueling-layout .aircraft-table .sortie-lengths table {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.fueling-layout .sortie-lengths th,
+.fueling-layout .sortie-lengths td {
+  padding: 2px 8px 2px 0;
+  text-align: left;
+  font-weight: 400;
+  color: #b8cad7;
+}
+.fueling-layout .aircraft-table .sortie-lengths input[type='number'] {
+  width: 64px;
+}
+.fueling-layout .sortie-lengths td:first-child {
+  white-space: nowrap;
 }

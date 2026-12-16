@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { DAY, formatClock, isRefillStep, minutesText, plural } from './format';
 import { aircraftColors } from './reference';
 import useWidth from './useWidth';
+import Icon, { aircraftIcon, equipmentIcon } from './icons';
 import { visitsByTail, visitsOfUnit } from './plan';
 
 const LABEL_WIDTH = 130;
@@ -23,9 +24,12 @@ function fuelingTip(heading, visit) {
   const refillText = refills
     ? `\n${refills} truck ${plural(refills, 'refill', 'refills')} in the middle of fueling`
     : '';
+  // A fueling still going at 24:00 stops there.
+  const end = visit.stopped ? DAY : visit.aircraft_done;
+  const stoppedText = visit.stopped ? '\nStopped at 24:00. The fueling was not completed.' : '';
   return (
-    `${heading}\n${formatClock(visit.start)} to ${formatClock(visit.aircraft_done)} ` +
-    `(${minutesText(visit.aircraft_done - visit.start)})${refillText}\n${lines.join('\n')}`
+    `${heading}\n${formatClock(visit.start)} to ${formatClock(end)} ` +
+    `(${minutesText(end - visit.start)})${stoppedText}${refillText}\n${lines.join('\n')}`
   );
 }
 
@@ -54,7 +58,7 @@ function collapse(rows) {
   return groups;
 }
 
-export default function Timeline({ result, clock, onClockChange }) {
+export default function Timeline({ result, aircraftTypes, clock, onClockChange }) {
   const [view, setView] = useState('aircraft');
   const [zoomed, setZoomed] = useState(false);
   const scrollRef = useRef(null);
@@ -68,7 +72,7 @@ export default function Timeline({ result, clock, onClockChange }) {
   const unitVisits = Object.fromEntries(units.map((unit) => [unit.label, visitsOfUnit(result, unit.label)]));
   const aircraftVisits = visitsByTail(result);
 
-  function bar(key, start, segs, color, label, tip) {
+  function bar(key, start, segs, color, label, tip, icon) {
     if (start >= DAY) return null;
     const length = segs.reduce((sum, seg) => sum + seg[1], 0);
     const width = Math.min(length, DAY - start);
@@ -85,9 +89,11 @@ export default function Timeline({ result, clock, onClockChange }) {
     });
     const refills = segs.filter(([kind]) => kind === 'fill').length;
     const full = refills ? `${label} · ${refills} ${plural(refills, 'refill', 'refills')}` : label;
+    const showIcon = icon && px(width) >= 18;
+    const room = px(width) - (showIcon ? 16 : 0);
     let shown = '';
-    if (px(width) >= full.length * 6.5 + 10) shown = full;
-    else if (px(width) >= label.length * 6.5 + 10) shown = label;
+    if (room >= full.length * 6.5 + 10) shown = full;
+    else if (room >= label.length * 6.5 + 10) shown = label;
     return (
       <div
         key={key}
@@ -96,7 +102,8 @@ export default function Timeline({ result, clock, onClockChange }) {
         data-tip={tip}
       >
         {strips}
-        {shown && <span className="visit-name">{shown}</span>}
+        {showIcon && <Icon name={icon} size={14} color="#0f2433" />}
+        {shown && <span className={showIcon ? 'visit-name after-icon' : 'visit-name'}>{shown}</span>}
       </div>
     );
   }
@@ -109,10 +116,11 @@ export default function Timeline({ result, clock, onClockChange }) {
     return <div key={key} className="visit waiting" style={{ left: px(from), width: px(end - from) }} data-tip={tip} />;
   }
 
-  function row(key, label, sub, inner, tip, extraClass = '') {
+  function row(key, label, sub, inner, tip, extraClass = '', icon = null) {
     return (
       <div key={key} className={`tl-row${extraClass}`}>
         <div className="tl-label" data-tip={tip}>
+          {icon && <Icon name={icon} />}
           {label}
           <small>{sub}</small>
         </div>
@@ -134,9 +142,11 @@ export default function Timeline({ result, clock, onClockChange }) {
               style={{ left: px(visit.pre_start), width: px(Math.min(visit.start, DAY) - visit.pre_start) }}
               data-tip={
                 `${unit.label} refilling before ${visit.tail}\n${formatClock(visit.pre_start)} to ` +
-                `${formatClock(visit.start)}\nSo it has enough fuel for the whole aircraft`
+                `${formatClock(visit.start)}\nIt refills first so it has enough fuel for the whole aircraft.`
               }
-            />,
+            >
+              {px(Math.min(visit.start, DAY) - visit.pre_start) >= 18 && <Icon name="fill" size={14} color="#0f2433" />}
+            </div>,
           );
         }
         used.add(`type:${visit.aircraft}`);
@@ -148,6 +158,7 @@ export default function Timeline({ result, clock, onClockChange }) {
             aircraftColors[visit.aircraft] || '#5fb0e6',
             visit.aircraft,
             fuelingTip(`${unit.label} fueling ${visit.tail}`, visit),
+            aircraftIcon((aircraftTypes[visit.aircraft] || {}).aircraft_type),
           ),
         );
         if (visit.aircraft_done < DAY) {
@@ -157,7 +168,7 @@ export default function Timeline({ result, clock, onClockChange }) {
               key={`move-${i}`}
               className="movement"
               style={{ left: px(visit.aircraft_done) }}
-              data-tip={'Movement to the next aircraft\nNo time yet'}
+              data-tip={'Movement to the next aircraft\nNo time has been assigned to movement.'}
             />,
           );
         }
@@ -177,9 +188,9 @@ export default function Timeline({ result, clock, onClockChange }) {
       if (!unit.staffed) {
         const why =
           unit.not_running === 'Not staffed'
-            ? `Not staffed: each needs ${perEquipment} more people to run`
-            : 'Staffed, but every hydrant pit is in use';
-        return row(name, name, unit.not_running, null, `${name}\n${why}`, ' unstaffed');
+            ? `Not staffed. Each piece requires ${perEquipment} people to operate.`
+            : 'All hydrant pits are in use, so no crew is assigned to this equipment.';
+        return row(name, name, unit.not_running, null, `${name}\n${why}`, ' unstaffed', equipmentIcon(unit.name));
       }
       let sub = `${unitVisits[unit.label].length} aircraft`;
       if (unit.is_truck) sub += ` · ${unit.refills} ${plural(unit.refills, 'refill', 'refills')}`;
@@ -189,9 +200,9 @@ export default function Timeline({ result, clock, onClockChange }) {
           ? unitVisits[unit.label]
               .map((v) => `${v.aircraft}: ${formatClock(v.start)} to ${formatClock(v.aircraft_done)}`)
               .join('\n')
-          : 'Nothing fueled'
+          : 'No aircraft fueled.'
       }`;
-      return row(name, name, sub, inner, tip);
+      return row(name, name, sub, inner, tip, '', equipmentIcon(unit.name));
     });
   }
 
@@ -200,8 +211,39 @@ export default function Timeline({ result, clock, onClockChange }) {
       const inner = [];
       visits.forEach((visit, i) => {
         const why = visit.pre_segs.length
-          ? `${visit.unit} refills first so it has enough fuel`
-          : 'Ready, but no staffed equipment that can fuel it is free';
+          ? `${visit.unit} refills first so it has enough fuel.`
+          : 'The aircraft is ready, but no compatible staffed equipment is available.';
+        const landed = visit.ready - visit.cool_down;
+        if (visit.sortie_minutes && landed - visit.sortie_minutes < DAY) {
+          const from = landed - visit.sortie_minutes;
+          const to = Math.min(landed, DAY);
+          used.add('flying');
+          inner.push(
+            <div
+              key={`fly-${i}`}
+              className="visit flying"
+              style={{ left: px(from), width: px(to - from) }}
+              data-tip={`${tail} flying its sortie\n${formatClock(from)} to ${formatClock(to)}`}
+            >
+              {px(to - from) >= 18 && <Icon name="flying" size={14} color="#0f2433" />}
+            </div>,
+          );
+        }
+        if (visit.cool_down && visit.ready - visit.cool_down < DAY) {
+          const from = visit.ready - visit.cool_down;
+          const to = Math.min(visit.ready, DAY);
+          used.add('cooling');
+          inner.push(
+            <div
+              key={`cool-${i}`}
+              className="visit cooling"
+              style={{ left: px(from), width: px(to - from) }}
+              data-tip={`${tail} cooling down\n${formatClock(from)} to ${formatClock(to)}\nThe equipment is free during this time.`}
+            >
+              {px(to - from) >= 18 && <Icon name="coolDown" size={14} color="#0f2433" />}
+            </div>,
+          );
+        }
         inner.push(wait(`wait-${i}`, visit.ready, visit.start, `${tail} waiting for equipment`, why));
         used.add('fueling');
         inner.push(
@@ -212,6 +254,7 @@ export default function Timeline({ result, clock, onClockChange }) {
             '#5fb0e6',
             visit.unit.split(' #')[0],
             fuelingTip(`${tail} fueled by ${visit.unit}`, visit),
+            equipmentIcon(visit.unit),
           ),
         );
       });
@@ -236,7 +279,15 @@ export default function Timeline({ result, clock, onClockChange }) {
       const tip = group.rows
         .map((r) => `${r.name}: ${r.visits.map((v) => v.unit).join(', ') || 'not fueled'}`)
         .join('\n');
-      return row(name, name, sub, first.inner, `${name}\n${tip}`, first.done < first.planned ? ' short-loads' : '');
+      return row(
+        name,
+        name,
+        sub,
+        first.inner,
+        `${name}\n${tip}`,
+        first.done < first.planned ? ' short-loads' : '',
+        aircraftIcon((aircraftTypes[first.type] || {}).aircraft_type),
+      );
     });
   }
 
@@ -273,7 +324,7 @@ export default function Timeline({ result, clock, onClockChange }) {
     .flat()
     .map((visit) => visit.aircraft_done)
     .filter((time) => time <= DAY);
-  let allLoadsReached = false;
+  const allLoadsReached = totalLoads > 0 && doneTimes.length === totalLoads;
 
   const hourLabels = [];
   for (let h = 0; h < 24; h += hourWidth < 24 ? 2 : 1) {
@@ -329,7 +380,6 @@ export default function Timeline({ result, clock, onClockChange }) {
           const soFar = doneTimes.filter((time) => time <= hour.to).length;
           const height = (soFar / totalLoads) * BAR_ROOM;
           const reached = soFar === totalLoads;
-          if (reached) allLoadsReached = true;
           return (
             <div
               key={hour.h}
@@ -350,7 +400,7 @@ export default function Timeline({ result, clock, onClockChange }) {
     if (x >= 0) onClockChange(Math.max(0, Math.min(DAY, Math.round((x / hourWidth) * 60))));
   }
 
-  // The legend lists only what's on the screen.
+  // The legend lists only what's on the screen. The rows above record what they drew in `used`, so this comes after them.
   const legend = [];
   const swatch = (key, style, label) => (
     <li key={key}>
@@ -366,6 +416,9 @@ export default function Timeline({ result, clock, onClockChange }) {
     legend.push(swatch('paused', { background: '#b9dcf3' }, 'Lighter part: fueling paused while the truck refills'));
   if (used.has('refill'))
     legend.push(swatch('refill', { background: '#c9a14a' }, 'Truck refilling before its next aircraft'));
+  if (used.has('flying')) legend.push(swatch('flying', { background: '#c3b4ea' }, 'Aircraft flying its sortie'));
+  if (used.has('cooling'))
+    legend.push(swatch('cooling', { background: '#9fd3c7' }, 'Aircraft cooling down before its next load'));
   if (used.has('waiting'))
     legend.push(
       <li key="waiting">
@@ -377,7 +430,7 @@ export default function Timeline({ result, clock, onClockChange }) {
     legend.push(
       <li key="movement">
         <span className="swatch movement-swatch" />
-        Movement to the next aircraft (no time yet)
+        Movement to the next aircraft (no time assigned)
       </li>,
     );
   legend.push(

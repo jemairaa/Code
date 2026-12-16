@@ -11,6 +11,9 @@ class AircraftRow(BaseModel):
     name: str
     quantity: int = 0
     sorties: int = 0
+    sortie_minutes: int = 60
+    # One list per aircraft in the row, one length per sortie. Blank means use sortie_minutes.
+    sortie_lengths: list[list[int | None]] | None = None
     cool_down: int = 0
     priority: int | None = None
 
@@ -62,6 +65,7 @@ def plan(request: PlanRequest):
         if row["times"].get("drive_back") is None:
             row["times"]["drive_back"] = row["times"].get("drive_to")
 
+    # A blank priority sorts after every number the user entered.
     inputs = {
         "airfield": airfield,
         "fuel_on_hand": airfield["fuel_on_hand"] if airfield else None,

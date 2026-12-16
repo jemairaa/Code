@@ -7,17 +7,17 @@ export const methods = [
 
 export const equipmentCatalog = {
   Hydrant: ['Hydrant pit'],
-  'Truck / refueler': ['R-9', 'R-11', 'R-12'],
-  Fillstands: ['C-300'],
-  'Hose carts': ['MH-2 with Y-adapter'],
-  'FORCE (brought in)': ['Bladder', 'R-18 pumping unit', 'R-19 filter separator', 'R-20 servicing platform'],
+  'Fuel servicing vehicles': ['R-9', 'R-11', 'R-12'],
+  Fillstands: ['Fillstand'],
+  'Hose carts': ['Hose Cart (MH-2 Series)'],
+  FORCE: ['Bladder', 'R-18 pumping unit', 'R-19 filter separator', 'R-20 servicing platform'],
 };
 
 // Sample starting times in minutes. Each piece of equipment gets its own copy to edit.
 // Fillstands fill trucks, so they have no times of their own.
 export const defaultTimes = {
   Hydrant: { position: 5, bond: 2, hookup: 10, unhooking: 5, stow: 3 },
-  'Truck / refueler': {
+  'Fuel servicing vehicles': {
     position: 5,
     bond: 2,
     hookup: 10,
@@ -25,11 +25,11 @@ export const defaultTimes = {
     stow: 3,
     drive_to: 10,
     drive_back: '',
-    fillstand_hookup: 5,
+    fillstand_hookup: 10,
     fillstand_unhooking: 5,
   },
   'Hose carts': { position: 5, bond: 2, hookup: 10, unhooking: 5, stow: 3 },
-  'FORCE (brought in)': { position: 10, bond: 2, hookup: 10, unhooking: 5, stow: 5 },
+  FORCE: { position: 10, bond: 2, hookup: 10, unhooking: 5, stow: 5 },
 };
 
 export const timeFields = [
@@ -76,8 +76,6 @@ export const allPositions = [
   'R-20 Servicing Platform operator',
   'Tank truck operator',
   'SPR monitor (SPRM)',
-  'Fuel vent monitor',
-  'Nozzle monitor',
   'Passenger compartment monitor',
   'Servicing crew member',
   'Aircraft servicing crew',

@@ -18,7 +18,7 @@ function CheckList({ limits }) {
 }
 
 export default function AnswerBox({ result }) {
-  if (result.total_loads === 0) return <div className="answer">No loads entered.</div>;
+  if (result.total_loads === 0) return <div className="answer">No loads have been entered.</div>;
 
   const problems = result.limits.filter((limit) => limit.status === 'bad');
   const others = result.limits.filter((limit) => limit.status !== 'bad');
@@ -31,11 +31,12 @@ export default function AnswerBox({ result }) {
         <span className="answer-text">
           <strong>
             {result.fueled_count} of {result.total_loads} loads fueled within 24 hours
-            {short > 0 && ` · ${short} short`}
+            {short > 0 && ` · ${short} not fueled`}
           </strong>
           {result.yes && (
             <span className="answer-done">
-              Last one done at {formatClock(result.last_done)}, {minutesText(DAY - result.last_done)} to spare.
+              The last load is completed at {formatClock(result.last_done)}, with {minutesText(DAY - result.last_done)}{' '}
+              remaining.
             </span>
           )}
         </span>

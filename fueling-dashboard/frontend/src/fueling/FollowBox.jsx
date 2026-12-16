@@ -1,4 +1,5 @@
 import { formatClock } from './format';
+import Icon, { stepIcon } from './icons';
 
 export default function FollowBox({ data, following, t, states, onStop }) {
   if (!following) {
@@ -45,8 +46,10 @@ export default function FollowBox({ data, following, t, states, onStop }) {
               </span>
               <span>
                 {status === 'done' && '✓ '}
+                <Icon name={stepIcon(step.name)} />
                 {step.name}
-                {status === 'now' && ` (${Math.ceil(step.to - t)} min left)`} · {step.place}
+                {status === 'now' && ` (${Math.ceil(step.to - t)} min left)`}
+                {step.place && ` · ${step.place}`}
               </span>
             </li>
           );

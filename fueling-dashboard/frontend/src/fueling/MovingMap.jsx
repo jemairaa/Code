@@ -1,4 +1,5 @@
 import { formatClock } from './format';
+import Icon, { IconKey, aircraftIcon, equipmentIcon, stepIcon } from './icons';
 import {
   DRIVE_TO,
   MARKER_GAP,
@@ -12,6 +13,60 @@ import {
   stepColors,
 } from './movingSteps';
 
+const CREW_SHOWN = 8;
+
+// One small person per crew member, under the equipment marker. Light while the equipment is working.
+function Crew({ count, working }) {
+  const shown = Math.min(count, CREW_SHOWN);
+  const color = working ? '#e6eef4' : '#6f8a9e';
+  return (
+    <>
+      {Array.from({ length: shown }, (_, i) => (
+        <Icon key={i} name="person" size={10} x={-MARKER_W / 2 + 6 + i * 10} y={MARKER_H / 2 + 6} color={color} />
+      ))}
+      {count > shown && (
+        <text x={-MARKER_W / 2 + 8 + shown * 10} y={MARKER_H / 2 + 15} fontSize="10" fill={color}>
+          +{count - shown}
+        </text>
+      )}
+    </>
+  );
+}
+
+function PeopleRow({ label, count, x, y }) {
+  const shown = Math.min(count, 40);
+  return (
+    <>
+      <text x={x} y={y + 9} fontSize="11" fill="#9db3c4">
+        {label}: {count}
+      </text>
+      {Array.from({ length: shown }, (_, i) => (
+        <Icon key={i} name="person" size={11} x={x + 190 + i * 12} y={y} color="#6f8a9e" />
+      ))}
+      {count > shown && (
+        <text x={x + 194 + shown * 12} y={y + 9} fontSize="11" fill="#9db3c4">
+          +{count - shown}
+        </text>
+      )}
+    </>
+  );
+}
+
+// People who aren't working right now: crews waiting with their equipment, and people not assigned to any.
+function NotWorking({ data, moment, at }) {
+  const waiting = (data.staffedPieces - moment.workingPieces.size) * data.perEquipment;
+  const notAssigned = Math.max(0, data.available - data.staffedPieces * data.perEquipment);
+  return (
+    <g>
+      <text x={at.x} y={at.y + 4} fontSize="12" fontWeight="700" fill="#b8cad7">
+        People not working
+      </text>
+      <PeopleRow label="Waiting with their equipment" count={waiting} x={at.x} y={at.y + 14} />
+      <PeopleRow label="Not assigned to equipment" count={notAssigned} x={at.x} y={at.y + 34} />
+    </g>
+  );
+}
+
 export default function MovingMap({
   svgRef,
   width,
@@ -24,7 +79,7 @@ export default function MovingMap({
   aircraftTypes,
   loadsPerTail,
 }) {
-  const { states, pumpedInto } = moment;
+  const { states, pumpedInto, workingPieces } = moment;
 
   // Equipment at the same aircraft or fillstand stacks in the order it's listed.
   const slotsUsed = {};
@@ -85,7 +140,8 @@ export default function MovingMap({
       }
     }
 
-    let tip = `${unit.label}\n${current ? `${current.name} at ${data.tails[current.aircraft]}` : 'Waiting for its next aircraft'}`;
+    const doing = current ? `${current.name} at ${data.tails[current.aircraft]}` : 'Waiting for its next aircraft';
+    let tip = `${unit.label}\n${doing}`;
     if (current) {
       tip += `\n${formatClock(current.from)} to ${formatClock(current.to)} (${Math.ceil(current.to - t)} min left)`;
       if (current.where === PUMPING)
@@ -111,9 +167,12 @@ export default function MovingMap({
           rx="10"
           fill={current ? stepColor(current.where) : stepColors.idle}
         />
+        <Icon name={equipmentIcon(unit.name)} size={14} x={-MARKER_W / 2 + 4} y={-7} color="#0f2433" />
         <text y="4" textAnchor="middle" fontSize="11" fontWeight="700" fill="#0f2433">
           {shortName(unit.label)}
         </text>
+        <Icon name={stepIcon(current && current.name)} size={14} x={MARKER_W / 2 - 18} y={-7} color="#0f2433" />
+        {data.crewShown[k] && <Crew count={data.perEquipment} working={workingPieces.has(unit.piece_label)} />}
         {capacity > 0 && (
           <>
             <rect x={-MARKER_W / 2 + 6} y={MARKER_H / 2 + 1} width={MARKER_W - 12} height="3" fill="#0f2433" />
@@ -148,6 +207,8 @@ export default function MovingMap({
       });
     }
     const load = (aircraftTypes[tail.split(' #')[0]] || {}).fuel_load || 1;
+    // Flying or cooling down: the aircraft's own steps have no equipment.
+    const away = data.aircraftSteps[i].find((step) => !step.who && step.from <= t && t < step.to);
     const total = loadsPerTail[tail] || doneTimes.length;
     const followedUnit =
       following && following.type === 'unit'
@@ -182,11 +243,18 @@ export default function MovingMap({
           stroke={stroke}
           strokeWidth={strokeWidth}
         />
+        <Icon
+          name={aircraftIcon((aircraftTypes[tail.split(' #')[0]] || {}).aircraft_type)}
+          size={14}
+          x={x - TILE_W / 2 + 2}
+          y={y - TILE_H / 2 + 2}
+          color="#9db3c4"
+        />
         <text x={x} y={y - 6} textAnchor="middle" fontSize="12" fontWeight="700" fill="#e6eef4">
           #{tail.split('#')[1]}
         </text>
         <text x={x} y={y + 9} textAnchor="middle" fontSize="11" fill="#9db3c4">
-          {doneCount} of {total}
+          {away ? away.name.replace(' the sortie', '') : `${doneCount} of ${total}`}
         </text>
         <rect
           x={x - TILE_W / 2 + 4}
@@ -199,27 +267,56 @@ export default function MovingMap({
     );
   });
 
+  // The key names only the icons on this map.
+  const steps = [...data.units.flatMap((unit) => data.steps[unit.label]), ...data.aircraftSteps.flat()].map((step) =>
+    stepIcon(step.name),
+  );
+  const keyNames = [
+    ...new Set([
+      ...data.tails.map((tail) => aircraftIcon((aircraftTypes[tail.split(' #')[0]] || {}).aircraft_type)),
+      ...data.units.map((unit) => equipmentIcon(unit.name)),
+      ...(map.stands.length ? ['fillstand'] : []),
+      ...['flying', 'coolDown', 'position', 'bond', 'hookup', 'pumping', 'unhooking', 'stow', 'drive', 'fill'].filter(
+        (name) => steps.includes(name),
+      ),
+      'wait',
+      'person',
+    ]),
+  ];
+
   return (
     <>
       <svg ref={svgRef} className="move-map" viewBox={`0 0 ${width} ${map.height}`}>
         {hoses}
         {map.typeLabels.map((label) => (
-          <text key={label.type} x={label.x} y={label.y} fontSize="12" fill="#9db3c4">
-            {label.type}
-          </text>
+          <g key={label.type}>
+            <Icon
+              name={aircraftIcon((aircraftTypes[label.type] || {}).aircraft_type)}
+              size={16}
+              x={label.x}
+              y={label.y - 12}
+              color="#9db3c4"
+            />
+            <text x={label.x + 18} y={label.y} fontSize="12" fill="#9db3c4">
+              {label.type}
+            </text>
+          </g>
         ))}
         {map.stands.map((stand, i) => (
           <g key={i}>
             <rect x={14} y={stand.y - 13} width={MARKER_W} height="26" rx="3" fill="#183b52" stroke="#3b6683" />
-            <text x={stand.x} y={stand.y + 4} textAnchor="middle" fontSize="12" fill="#b8cad7">
-              C-300 #{i + 1}
+            <Icon name="fillstand" size={14} x={18} y={stand.y - 7} color="#b8cad7" />
+            <text x={stand.x + 7} y={stand.y + 4} textAnchor="middle" fontSize="12" fill="#b8cad7">
+              Fillstand #{i + 1}
             </text>
           </g>
         ))}
         {tiles}
         {markers}
+        <NotWorking data={data} moment={moment} at={map.notWorking} />
       </svg>
 
+      <IconKey names={keyNames} />
       <ul className="legend">
         <li>
           <span className="swatch" style={{ background: stepColors.setup }} />
@@ -227,7 +324,7 @@ export default function MovingMap({
         </li>
         <li>
           <span className="swatch" style={{ background: stepColors.pump }} />
-          Pumping (blue line = a hose)
+          Pumping (each blue line is a hose)
         </li>
         {data.units.some((unit) => data.steps[unit.label].some((step) => step.where === DRIVE_TO)) && (
           <li>
@@ -246,8 +343,8 @@ export default function MovingMap({
           Waiting for its next aircraft
         </li>
         <li>
-          Click an aircraft or a piece of equipment to follow it. Movement to the next aircraft has no time yet, so
-          equipment jumps there.
+          Click an aircraft or a piece of equipment to follow it. No time has been assigned to movement between
+          aircraft, so equipment moves there instantly.
         </li>
       </ul>
     </>

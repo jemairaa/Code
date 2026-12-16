@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import StepBox from './StepBox';
+import SortieLengths from './SortieLengths';
 import { gallons, newId } from './format';
 import { fuelInTrucks, fuelingEquipmentNames } from './equipment';
 
@@ -18,13 +20,35 @@ export default function AircraftStep({
   const inTrucks = fuelInTrucks(equipment);
   const available = onHand + inTrucks;
 
+  const [openGrids, setOpenGrids] = useState([]);
+
   function update(id, field, value) {
     onChange(rows.map((row) => (row.id === id ? { ...row, [field]: value } : row)));
   }
 
+  // The row's sortie length sets every aircraft and sortie at once.
+  function updateAllSorties(id, value) {
+    onChange(rows.map((row) => (row.id === id ? { ...row, sortie_minutes: value, sortie_lengths: null } : row)));
+  }
+
+  function toggleGrid(id) {
+    setOpenGrids(openGrids.includes(id) ? openGrids.filter((other) => other !== id) : [...openGrids, id]);
+  }
+
+  // Tail numbers keep counting across rows of the same type, as the planner numbers them.
+  const firstNumbers = [];
+  const countSoFar = {};
+  rows.forEach((row) => {
+    firstNumbers.push((countSoFar[row.name] || 0) + 1);
+    countSoFar[row.name] = (countSoFar[row.name] || 0) + number(row.quantity);
+  });
+
   function addRow() {
     const name = 'F-16' in aircraftTypes ? 'F-16' : Object.keys(aircraftTypes)[0];
-    onChange([...rows, { id: newId(), name, quantity: 1, sorties: 1, cool_down: 20, priority: '' }]);
+    onChange([
+      ...rows,
+      { id: newId(), name, quantity: 1, sorties: 1, sortie_minutes: 60, cool_down: 20, priority: '' },
+    ]);
   }
 
   let totalQuantity = 0;
@@ -45,15 +69,15 @@ export default function AircraftStep({
     const blocked = info.not_compatible || {};
     const usable = inUse.filter((item) => !(item in blocked));
     const notUsable = inUse.filter((item) => item in blocked);
-    if (notUsable.length) incompatible.push(`${row.name} can't use ${notUsable.join(', ')}`);
+    if (notUsable.length) incompatible.push(`${row.name} is not compatible with ${notUsable.join(', ')}`);
     return { row, info, loads, fuel, mismatch, usable, notUsable, blocked };
   });
 
-  const source = `${gallons(onHand)} on hand + ${gallons(inTrucks)} in the trucks`;
+  const source = `${gallons(onHand)} gal on hand and ${gallons(inTrucks)} gal in the trucks`;
   const fuelShort = totalFuel > available;
   const fuelCheck = fuelShort
-    ? `Needs ${gallons(totalFuel)} gal, only ${gallons(available)} (${source})`
-    : `✓ Needs ${gallons(totalFuel)} of ${gallons(available)} gal (${source})`;
+    ? `The loads require ${gallons(totalFuel)} gal, but only ${gallons(available)} gal is available (${source})`
+    : `The loads require ${gallons(totalFuel)} gal of the ${gallons(available)} gal available (${source})`;
 
   const counts = rows.map((row) => `${row.quantity} ${row.name}`).join(', ') || 'No aircraft entered';
   const summary = (
@@ -62,7 +86,7 @@ export default function AircraftStep({
       {mismatched.length > 0 && (
         <>
           <br />
-          <span className="bad">{mismatched.join(', ')} fuel type doesn't match the airfield</span>
+          <span className="bad">The fuel type for {mismatched.join(', ')} does not match the airfield's fuel</span>
         </>
       )}
       {fuelShort && (
@@ -86,12 +110,13 @@ export default function AircraftStep({
         <table className="aircraft-table">
           <colgroup>
             <col />
-            <col style={{ width: 62 }} />
-            <col style={{ width: 54 }} />
-            <col style={{ width: 54 }} />
-            <col style={{ width: 46 }} />
+            <col style={{ width: 48 }} />
+            <col style={{ width: 48 }} />
+            <col style={{ width: 52 }} />
+            <col style={{ width: 48 }} />
+            <col style={{ width: 40 }} />
+            <col style={{ width: 56 }} />
             <col style={{ width: 60 }} />
-            <col style={{ width: 62 }} />
             <col style={{ width: 30 }} />
           </colgroup>
           <thead>
@@ -99,6 +124,7 @@ export default function AircraftStep({
               <th>Aircraft</th>
               <th>Quantity</th>
               <th>Sorties per day</th>
+              <th>Sortie length (min)</th>
               <th>Cool down (min)</th>
               <th className="number">Loads per day</th>
               <th className="number">Fuel per load (gal)</th>
@@ -107,7 +133,7 @@ export default function AircraftStep({
             </tr>
           </thead>
           <tbody>
-            {shown.map(({ row, info, loads, fuel, mismatch, usable, notUsable, blocked }) => [
+            {shown.map(({ row, info, loads, fuel, mismatch, usable, notUsable, blocked }, index) => [
               <tr key={row.id} className="aircraft-row">
                 <td>
                   <select value={row.name} onChange={(e) => update(row.id, 'name', e.target.value)}>
@@ -136,6 +162,14 @@ export default function AircraftStep({
                   <input
                     type="number"
                     min="0"
+                    value={row.sortie_minutes}
+                    onChange={(e) => updateAllSorties(row.id, e.target.value)}
+                  />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    min="0"
                     value={row.cool_down}
                     onChange={(e) => update(row.id, 'cool_down', e.target.value)}
                   />
@@ -155,7 +189,7 @@ export default function AircraftStep({
                 </td>
               </tr>,
               <tr key={`${row.id}-info`} className="aircraft-info">
-                <td colSpan={8}>
+                <td colSpan={9}>
                   <div className="details">
                     {info.aircraft_type} ·{' '}
                     {info.fuel_type && (
@@ -198,6 +232,22 @@ export default function AircraftStep({
                       />
                     </label>
                   )}
+                  <div className="sortie-line">
+                    Sortie lengths:{' '}
+                    {(row.sortie_lengths || []).flat().some((value) => value !== '' && value !== null)
+                      ? 'set per aircraft'
+                      : `${row.sortie_minutes || 0} min for every sortie`}{' '}
+                    <button type="button" className="link-button" onClick={() => toggleGrid(row.id)}>
+                      {openGrids.includes(row.id) ? 'Hide' : 'Set each aircraft and sortie'}
+                    </button>
+                  </div>
+                  {openGrids.includes(row.id) && (
+                    <SortieLengths
+                      row={row}
+                      firstNumber={firstNumbers[index]}
+                      onChange={(lengths) => update(row.id, 'sortie_lengths', lengths)}
+                    />
+                  )}
                 </td>
               </tr>,
             ])}
@@ -206,6 +256,7 @@ export default function AircraftStep({
             <tr className="total">
               <td>Total</td>
               <td>{totalQuantity}</td>
+              <td />
               <td />
               <td />
               <td className="number">{totalLoads}</td>
@@ -227,14 +278,14 @@ export default function AircraftStep({
         Fueling order
         <select value={fuelingOrder} onChange={(e) => onFuelingOrderChange(e.target.value)}>
           <option value="auto">Automatic (best plan)</option>
-          <option value="manual">By priority (you set it)</option>
+          <option value="manual">By priority</option>
         </select>
       </label>
       <p className="note">
         {fuelingOrder === 'manual'
           ? 'Lower numbers are fueled first. Aircraft with no number go last. Crews and equipment are still picked automatically.'
-          : 'Tries different orders and picks the one that fuels the most loads, then needs the fewest truck refills, ' +
-            'then the fewest hose hookups, then finishes soonest.'}
+          : 'The plan that fuels the most loads is selected. Ties go to the fewest truck refills, then the fewest ' +
+            'hose hookups, then the earliest finish.'}
       </p>
       <details className="how">
         <summary>How loads and time per aircraft are calculated</summary>
@@ -243,8 +294,9 @@ export default function AircraftStep({
           per day × fuel per load. The totals give N (all loads) and the fuel needed.
         </p>
         <p>
-          Time per aircraft = cool down + position the equipment + bond + hookup + pumping (fuel per load ÷ GPM) +
-          unhooking + stow. Movement to the next aircraft is shown, with no time yet.
+          Time per aircraft = position the equipment + bond + hookup + pumping (fuel per load ÷ GPM) + unhooking + stow.
+          Movement to the next aircraft is shown but has no time assigned. Between loads the aircraft flies its sortie,
+          lands and cools down; the equipment is free during that time.
         </p>
         <p>Can refuel with and not compatible are based on the equipment in section 3.</p>
       </details>

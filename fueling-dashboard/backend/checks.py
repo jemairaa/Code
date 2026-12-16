@@ -1,16 +1,25 @@
-from planner import DAY, best_schedule, round_half_up, refill_minutes
+from planner import (
+    DAY,
+    HAS_HYDRANTS,
+    HYDRANT_FED,
+    NO_EQUIPMENT_FITS,
+    PLAN_NOTHING,
+    best_schedule,
+    dispensing_method,
+    refill_minutes,
+    round_half_up,
+)
 
 METHODS = ["hydrant", "trucks", "force", "all"]
 
 PLAN_NAMES = {
+    "trucks_pick": "the first equipment to come free picks its next aircraft",
     "round": "every aircraft once, then again, quickest first",
     "quickest": "quickest fuelings first",
     "biggest": "biggest loads first",
     "grouped": "one aircraft type at a time",
     "grouped_reverse": "one aircraft type at a time, last type first",
     "priority": "your priority numbers",
-    "soonest": "equipment that can start soonest",
-    "fuel_first": "trucks that already have enough fuel",
     "most_aircraft": "equipment the most aircraft can use",
     "fastest": "fastest equipment",
     "listed": "equipment in the order listed",
@@ -51,6 +60,7 @@ def evaluate(method, inputs):
     schedule = best_schedule(method, inputs)
     checks = Checks()
     check_fuel(checks, schedule, inputs)
+    check_dispensing(checks, inputs, method)
     check_equipment(checks, schedule, inputs, method)
     check_people_and_time(checks, schedule, inputs)
     add_information(checks, schedule, inputs)
@@ -98,7 +108,7 @@ def load_types(schedule):
 
 def fuel_in_trucks(rows):
     # Trucks start full, and that fuel is extra on top of fuel on hand.
-    trucks = [row for row in rows if row["category"] == "Truck / refueler" and row["capacity"] > 0]
+    trucks = [row for row in rows if row["category"] == "Fuel servicing vehicles" and row["capacity"] > 0]
     return sum(row["units"] * row["capacity"] for row in trucks)
 
 
@@ -109,39 +119,68 @@ def check_fuel(checks, schedule, inputs):
     names = load_types(schedule)
 
     if not airfield:
-        checks.problem("Airfield", "Not found in the data.", blocks=True)
+        checks.problem("Airfield", "The selected airfield was not found in the airfield data.", blocks=True)
     if airfield and on_hand is None:
-        checks.problem("Fuel on hand", "The airfield data has no gallons on hand.", blocks=True)
+        checks.problem("Fuel on hand", "The airfield data does not include fuel on hand.", blocks=True)
     if not schedule["loads"]:
-        checks.problem("Loads", "No loads entered (N is 0).", blocks=True)
+        checks.problem(
+            "Loads",
+            "No loads have been entered. Add at least one aircraft with a quantity and sorties per day.",
+            blocks=True,
+        )
     no_fuel_load = [name for name in names if not types.get(name, {}).get("fuel_load")]
     if no_fuel_load:
-        checks.problem("Fuel per load", f"Not in the aircraft data for {joined(no_fuel_load)}.", blocks=True)
+        checks.problem(
+            "Fuel per load", f"The aircraft data does not include a fuel load for {joined(no_fuel_load)}.", blocks=True
+        )
 
     # Only aircraft with a fuel type in the data are checked against the airfield's fuel.
     known_fuel = [name for name in names if types.get(name, {}).get("fuel_type")]
     wrong_fuel = [name for name in known_fuel if airfield and types[name]["fuel_type"] != airfield["fuel_type"]]
     if airfield and wrong_fuel:
-        text = f"{joined(wrong_fuel)} fuel type doesn't match the airfield ({airfield['fuel_type']})."
+        text = f"The fuel type for {joined(wrong_fuel)} does not match the airfield's fuel ({airfield['fuel_type']})."
         checks.problem("Fuel type", text, blocks=True)
     elif airfield and known_fuel and len(known_fuel) == len(names):
         checks.ok("Fuel type", f"{airfield['fuel_type']} matches every aircraft.")
 
     fighters = [name for name in names if types.get(name, {}).get("aircraft_type") == "Fighter"]
     if airfield and fighters and not airfield["fighter_rated"]:
-        checks.problem("Fighter rated", f"The airfield isn't rated for fighters ({joined(fighters)}).")
+        checks.problem("Fighter rated", f"The airfield is not rated for fighter aircraft ({joined(fighters)}).")
 
     needed = sum(types.get(load["name"], {}).get("fuel_load") or 0 for load in schedule["loads"])
     in_trucks = fuel_in_trucks(inputs["equipment"])
     available = (on_hand or 0) + in_trucks
     if needed > available:
         text = (
-            f"Needs {needed:,} gal, only {available:,} available "
-            f"({on_hand or 0:,} on hand + {in_trucks:,} in the trucks)."
+            f"The loads require {needed:,} gal, but only {available:,} gal is available "
+            f"({on_hand or 0:,} gal on hand and {in_trucks:,} gal in the trucks)."
         )
         checks.problem("Fuel", text, blocks=True)
     else:
         checks.ok("Fuel", f"Needs {needed:,} of {available:,} gal available.")
+
+
+def check_dispensing(checks, inputs, method):
+    how = dispensing_method(inputs["airfield"])
+    if how in PLAN_NOTHING:
+        checks.problem(
+            "Fuel dispensing",
+            f'The airfield\'s fuel dispensing method is "{how}". No fueling can be planned for this airfield.',
+            blocks=True,
+        )
+        return
+    hydrant_rows = [
+        row
+        for row in inputs["equipment"]
+        if row["units"] > 0 and (row["name"] == "Hydrant pit" or row["name"] in HYDRANT_FED)
+    ]
+    if how and how != HAS_HYDRANTS and hydrant_rows:
+        text = (
+            f'This airfield has no hydrant system (fuel dispensing method: "{how}"). '
+            f"{joined([row['name'] for row in hydrant_rows])} cannot be used and are excluded from the plan. "
+            "Fuel servicing vehicles and FORCE may still be brought in."
+        )
+        checks.problem("Fuel dispensing", text, blocks=method == "hydrant")
 
 
 def check_equipment(checks, schedule, inputs, method):
@@ -150,30 +189,35 @@ def check_equipment(checks, schedule, inputs, method):
     names = load_types(schedule)
 
     if schedule["missing_inputs"]:
-        checks.problem("Missing inputs", f"Left out until filled in: {'; '.join(schedule['missing_inputs'])}.")
+        checks.problem(
+            "Missing inputs",
+            f"Excluded from the plan until the missing values are entered: {'; '.join(schedule['missing_inputs'])}.",
+        )
     if method in ("force", "all") and schedule["force_incomplete"]:
-        text = "Needs all four parts (bladder, R-18, R-19, R-20); at least one is missing."
-        checks.problem("FORCE kit", text, blocks=method == "force")
-    if not pieces and not (method == "force" and schedule["force_incomplete"]):
-        checks.problem("Equipment", "None entered for this method.", blocks=True)
+        text = "FORCE requires all four components (bladder, R-18, R-19 and R-20). At least one is missing."
+        checks.problem("FORCE", text, blocks=method == "force")
+    explained = any(item["name"] == "Fuel dispensing" for item in checks.items)
+    if not pieces and not explained and not (method == "force" and schedule["force_incomplete"]):
+        checks.problem("Equipment", "No equipment has been entered for this fueling method.", blocks=True)
     if any(piece["is_truck"] for piece in pieces) and not schedule["fillstand"]:
-        checks.problem("Fillstand", "No fillstand entered, so trucks can't refill once they're empty.")
+        checks.problem("Fillstand", "No fillstand has been entered. Trucks cannot be refilled once they are empty.")
 
-    hydrant_pieces = [piece for piece in pieces if piece["hydrant_fed"] and piece["staffed"]]
-    if hydrant_pieces and any(piece["no_pit"] for piece in pieces):
+    hydrant_pieces = [piece for piece in pieces if piece["hydrant_fed"]]
+    if any(piece["no_pit"] for piece in hydrant_pieces):
         pits = schedule["pits"]
         count = len(hydrant_pieces)
         text = (
-            f"{pits} {plural(pits, 'pit', 'pits')} for {count} staffed hydrant "
-            f"{plural(count, 'piece', 'pieces')} of equipment; the rest can't run."
+            f"There {plural(pits, 'is', 'are')} {pits} hydrant {plural(pits, 'pit', 'pits')} for {count} "
+            f"{plural(count, 'piece', 'pieces')} of hydrant equipment. Equipment without a pit cannot operate, "
+            "so no crew is assigned to it."
         )
         checks.problem("Hydrant pits", text)
     if schedule["slowed_by"] < 1:
         could = round_half_up(schedule["hydrant_gpm"] * 60)
         limit = round_half_up(schedule["dispersal_gpm"] * 60)
         text = (
-            f"Hydrant equipment could pump {could:,} gal/h, more than the airfield's {limit:,} gal/h, "
-            "so it's slowed to that rate."
+            f"Hydrant equipment can pump {could:,} gal/h, which exceeds the airfield's dispersal rate of "
+            f"{limit:,} gal/h. Hydrant flow is limited to {limit:,} gal/h."
         )
         checks.problem("Dispersal rate", text)
 
@@ -182,24 +226,28 @@ def check_equipment(checks, schedule, inputs, method):
     too_big = [name for name in names if trucks and types[name]["fuel_load"] > biggest_truck]
     if too_big:
         text = (
-            f"{joined(too_big)} {plural(len(too_big), 'holds', 'hold')} more than one truck load "
-            f"(largest truck {biggest_truck:,} gal), so trucks refill in the middle of fueling. "
-            "TO 00-25-172 4.3.1 allows several R-11s on aircraft with more than one single point refueling receptacle."
+            f"The fuel load for {joined(too_big)} exceeds the largest truck's capacity ({biggest_truck:,} gal), "
+            "so trucks must refill partway through fueling. TO 00-25-172, 4.3.1 permits multiple R-11s on aircraft "
+            "with more than one single point refueling receptacle."
         )
         checks.problem("Truck size", text)
 
     def nothing_fits(name):
         tails = [tail for tail in schedule["aircraft_visits"] if tail.startswith(f"{name} #")]
-        why = "No staffed equipment that can fuel it"
-        return all(not schedule["aircraft_visits"][tail] and schedule["missed_why"].get(tail) == why for tail in tails)
+        return all(
+            not schedule["aircraft_visits"][tail] and schedule["missed_why"].get(tail) == NO_EQUIPMENT_FITS
+            for tail in tails
+        )
 
     cant_use = [name for name in names if nothing_fits(name)]
     if pieces and cant_use:
-        checks.problem("Equipment fit", f"{joined(cant_use)} can't use any of the staffed equipment.", blocks=True)
+        checks.problem(
+            "Equipment fit", f"None of the staffed equipment is compatible with {joined(cant_use)}.", blocks=True
+        )
 
     too_long = [visit["aircraft"] for visit in all_visits(schedule) if visit["aircraft_done"] - visit["start"] > DAY]
     if too_long:
-        text = f"{joined(dict.fromkeys(too_long))} can't be fueled in under 24 hours with this method."
+        text = f"A single load for {joined(dict.fromkeys(too_long))} cannot be completed within 24 hours using this method."
         checks.problem("One load", text, blocks=True)
 
 
@@ -210,31 +258,37 @@ def check_people_and_time(checks, schedule, inputs):
     total_loads = len(schedule["loads"])
     fueled = fueled_visits(schedule)
 
+    # Hydrant equipment without a pit can't run, so it doesn't need a crew.
+    can_run = [piece for piece in pieces if not piece["no_pit"]]
     staffed = len([piece for piece in pieces if piece["staffed"]])
-    if pieces and staffed < len(pieces):
-        more = len(pieces) * per_equipment - available
+    if can_run and staffed < len(can_run):
+        more = len(can_run) * per_equipment - available
         text = (
-            f"{staffed} of {len(pieces)} pieces of equipment staffed ({available} people, {per_equipment} each). "
-            f"Staffing all {len(pieces)} would take {more} more {plural(more, 'person', 'people')}."
+            f"Only {staffed} of {len(can_run)} pieces of equipment can be staffed ({available} people available, "
+            f"{per_equipment} required for each). Staffing all {len(can_run)} requires {more} more "
+            f"{plural(more, 'person', 'people')}."
         )
         checks.problem("Personnel", text, blocks=len(fueled) < total_loads)
-    elif pieces:
-        text = f"All {len(pieces)} pieces of equipment staffed ({available} people, {per_equipment} each)."
+    elif can_run:
+        text = f"All {len(can_run)} pieces of equipment staffed ({available} people, {per_equipment} each)."
         checks.ok("Personnel", text)
 
     last_work = max(
         [min(visit["aircraft_done"], DAY) for unit in schedule["units"] for visit in unit["visits"]], default=0
     )
     if last_work > 14 * 60:
-        checks.problem("Crew hours", f"Fueling runs until {format_clock(last_work)}, over 14 hours for the same crews.")
+        checks.problem(
+            "Crew hours", f"Fueling continues until {format_clock(last_work)}, exceeding 14 hours for the same crews."
+        )
 
     if total_loads and pieces:
         if len(fueled) < total_loads:
             whys = list(dict.fromkeys(schedule["missed_why"].values()))
             why_text = f" ({'; '.join(whys).lower()})" if whys else ""
             text = (
-                f"Can't support the {total_loads} loads requested in 24 hours: "
-                f"{total_loads - len(fueled)} not fueled{why_text}. Decide the course of action."
+                f"The {total_loads} loads requested cannot all be supported within 24 hours. "
+                f"{total_loads - len(fueled)} {plural(total_loads - len(fueled), 'load is', 'loads are')} not fueled"
+                f"{why_text}. Determine the course of action."
             )
             checks.problem("Sorties", text, blocks=True)
         else:
@@ -247,10 +301,8 @@ def add_information(checks, schedule, inputs):
     units = schedule["units"]
     running = [unit for unit in units if unit["staffed"]]
 
-    how = (
-        "By your priority numbers" if inputs["fueling_order"] == "manual" else f"Automatic: {PLAN_NAMES[plan['order']]}"
-    )
-    text = f"{how}; crews on {PLAN_NAMES[plan['staffing']]}; {PLAN_NAMES[plan['assign']]} first."
+    how = "By your priority numbers" if inputs["fueling_order"] == "manual" else "Automatic"
+    text = f"{how}: {PLAN_NAMES[plan['order']]}; crews on {PLAN_NAMES[plan['staffing']]}."
     checks.info("Fueling order", text)
 
     refills = sum(unit["refills"] for unit in units)
@@ -307,8 +359,8 @@ def add_capability(checks, running, fillstand):
     checks.info("Hours used", text)
     if any(unit["lanes"] > 1 for unit in running):
         text = (
-            "A Y-adapter hose cart fuels two aircraft at once (TO 1.2.19). "
-            "Its GPM is split evenly between them until the real rule is in."
+            "A hose cart with a Y-adapter fuels two aircraft at once (TO 00-25-172, 1.2.19). "
+            "Its GPM is split evenly between the two aircraft."
         )
         checks.info("Hose carts", text)
 
@@ -321,6 +373,16 @@ def loads_per_tail(loads):
 
 
 def unit_summary(unit):
-    keys = ["label", "name", "piece_label", "is_truck", "capacity", "connections", "lanes", "staffed", "not_running"]
-    keys.append("refills")
+    keys = [
+        "label",
+        "name",
+        "piece_label",
+        "is_truck",
+        "capacity",
+        "connections",
+        "lanes",
+        "staffed",
+        "not_running",
+        "refills",
+    ]
     return {key: unit[key] for key in keys}

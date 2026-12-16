@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatClock } from './format';
 import useWidth from './useWidth';
 import FollowBox from './FollowBox';
+import Icon, { equipmentIcon, stepIcon } from './icons';
 import MovingMap from './MovingMap';
 import { buildSteps, layoutMap, statesAt } from './movingSteps';
 
@@ -69,7 +70,7 @@ export default function MovingView({ result, aircraftTypes, clock, onClockChange
   }
 
   const moment = statesAt(data, t);
-  const { states, pumpingNow, refills } = moment;
+  const { states, pumpingNow, refills, peopleWorking } = moment;
 
   const loadsFueled = data.done.filter((item) => item.time <= t).length;
 
@@ -81,9 +82,16 @@ export default function MovingView({ result, aircraftTypes, clock, onClockChange
   const latest = logEntries.filter((entry) => entry.from === lastTime);
   const logLine = (entry) => (
     <>
-      <span className="log-time">{formatClock(entry.from)}</span>
-      {entry.who} · <strong>{entry.name}</strong> ({entry.to - entry.from} min, {formatClock(entry.from)} to{' '}
-      {formatClock(entry.to)}) · {entry.tail}
+      <span className="log-time">{formatClock(entry.from)}</span>{' '}
+      {entry.who && (
+        <>
+          <Icon name={equipmentIcon(entry.who)} />
+          {entry.who} ·{' '}
+        </>
+      )}
+      <Icon name={stepIcon(entry.name)} />
+      <strong>{entry.name}</strong> ({entry.to - entry.from} min, {formatClock(entry.from)} to {formatClock(entry.to)})
+      · {entry.tail}
     </>
   );
 
@@ -111,7 +119,7 @@ export default function MovingView({ result, aircraftTypes, clock, onClockChange
             <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
               {[2, 5, 10, 20].map((value) => (
                 <option key={value} value={value}>
-                  {value} min a second
+                  {value} min per second
                 </option>
               ))}
             </select>
@@ -142,6 +150,12 @@ export default function MovingView({ result, aircraftTypes, clock, onClockChange
           </span>
           <span>
             Pumping now<strong>{pumpingNow}</strong>
+          </span>
+          <span>
+            People working now
+            <strong>
+              {peopleWorking} of {data.available}
+            </strong>
           </span>
         </div>
 
