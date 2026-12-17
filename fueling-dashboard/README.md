@@ -28,6 +28,8 @@ frontend/src/fueling/
   SortieLengths.jsx the grid of sortie lengths, one box per aircraft and per sortie
   icons.jsx         filled icons for aircraft types, equipment and steps, plus the key
   StepBox.jsx, Tooltip.jsx, useWidth.js, api.js, format.js, reference.js, fueling.css
+mock/
+  fem-airfield-feasibility.html   the same page as one file with sample data, no backend needed
 ```
 
 ## Run it
