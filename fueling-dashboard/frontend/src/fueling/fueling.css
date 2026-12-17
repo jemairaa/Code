@@ -851,6 +851,9 @@
 .fueling-layout .move-map .dim {
   opacity: 0.25;
 }
+.fueling-layout .move-map .slide {
+  transition: transform 0.5s ease-in-out;
+}
 .fueling-layout .move-log-head {
   margin: 12px 0 6px;
   font-size: 13px;

@@ -140,6 +140,8 @@ export default function MovingMap({
       }
     }
 
+    // Moving to the next aircraft has no time, so a parked marker glides there on screen (the slide class) instead
+    // of jumping. Trips to and from the fillstand follow the clock instead.
     const doing = current ? `${current.name} at ${data.tails[current.aircraft]}` : 'Waiting for its next aircraft';
     let tip = `${unit.label}\n${doing}`;
     if (current) {
@@ -154,8 +156,8 @@ export default function MovingMap({
     return (
       <g
         key={unit.label}
-        className={`clickable${lit ? '' : ' dim'}`}
-        transform={`translate(${pos[0]},${pos[1]})`}
+        className={`clickable${lit ? '' : ' dim'}${state.place === 'aircraft' ? ' slide' : ''}`}
+        style={{ transform: `translate(${pos[0]}px, ${pos[1]}px)` }}
         data-tip={tip}
         onClick={() => onFollow('unit', unit.label)}
       >
@@ -344,7 +346,7 @@ export default function MovingMap({
         </li>
         <li>
           Click an aircraft or a piece of equipment to follow it. No time has been assigned to movement between
-          aircraft, so equipment moves there instantly.
+          aircraft, so equipment slides there on screen without using any time.
         </li>
       </ul>
     </>
