@@ -38,7 +38,7 @@ function hydrantNote(items) {
   const fastest = feeders.reduce((best, item) => (number(item.gpm) > number(best.gpm) ? item : best));
   const limit = Math.min(number(pit.gpm), number(fastest.gpm));
   const setBy = limit === number(pit.gpm) ? 'the hydrant pit' : `the ${fastest.name}`;
-  return `Up to ${limit.toLocaleString()} GPM per aircraft, set by ${setBy}. The plan does not use this limit yet.`;
+  return `Up to ${limit.toLocaleString()} GPM per aircraft, set by ${setBy}.`;
 }
 
 function truckNote(items) {
