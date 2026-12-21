@@ -1,35 +1,70 @@
 import StepBox from './StepBox';
 import { newId } from './format';
 import { hasNoHydrant, hydrantEquipment, noneCanUse, whoCantUse } from './equipment';
-import { defaultTimes, equipmentCatalog, timeFields, truckOnlyFields } from './reference';
+import { defaultTimes, equipmentGroups, timeFields, truckOnlyFields } from './reference';
+
+const columnNames = { units: 'Units', gpm: 'Max GPM per unit', capacity: 'Capacity (gal)' };
+
+const number = (value) => Number(value) || 0;
+const inUse = (item) => item.name && number(item.units) > 0;
 
 function TimesBox({ category, times, onChange }) {
-  if (!category || category === 'Fillstands') return null;
-  const fields = timeFields.filter(([key]) => !truckOnlyFields.includes(key) || category === 'Fuel servicing vehicles');
+  const fields = timeFields.filter(([key]) => !truckOnlyFields.includes(key) || category === 'Truck / refueler');
   return (
-    <div className="times">
-      <span className="times-label">Times (min)</span>
-      {fields.map(([key, label]) => (
-        <label key={key} className="time-field">
-          {label}
-          <input
-            type="number"
-            min="0"
-            placeholder={key === 'drive_back' ? 'Same' : '—'}
-            value={times[key] ?? ''}
-            onChange={(e) => onChange(key, e.target.value)}
-          />
-        </label>
-      ))}
-    </div>
+    <details className="group-times">
+      <summary>Times (min)</summary>
+      <div className="times">
+        {fields.map(([key, label]) => (
+          <label key={key} className="time-field">
+            {label}
+            <input
+              type="number"
+              min="0"
+              placeholder={key === 'drive_back' ? 'Same' : '—'}
+              value={times[key] ?? ''}
+              onChange={(e) => onChange(key, e.target.value)}
+            />
+          </label>
+        ))}
+      </div>
+    </details>
   );
 }
+
+function hydrantNote(items) {
+  const pit = items.find((item) => item.name === 'Hydrant pit' && inUse(item) && number(item.gpm) > 0);
+  const feeders = items.filter((item) => item.name !== 'Hydrant pit' && inUse(item) && number(item.gpm) > 0);
+  if (!pit || feeders.length === 0) return '';
+  const fastest = feeders.reduce((best, item) => (number(item.gpm) > number(best.gpm) ? item : best));
+  const limit = Math.min(number(pit.gpm), number(fastest.gpm));
+  const setBy = limit === number(pit.gpm) ? 'the hydrant pit' : `the ${fastest.name}`;
+  return `Up to ${limit.toLocaleString()} GPM per aircraft, set by ${setBy}. The plan does not use this limit yet.`;
+}
+
+function truckNote(items) {
+  const fillstand = items.find((item) => item.name === 'Fillstand' && inUse(item) && number(item.gpm) > 0);
+  const refills = fillstand
+    ? items
+        .filter((item) => item.name !== 'Fillstand' && inUse(item) && number(item.capacity) > 0)
+        .map((item) => `${item.name} about ${Math.ceil(number(item.capacity) / number(fillstand.gpm))} min`)
+    : [];
+  const refillText = refills.length ? ` Refill time: ${refills.join(', ')}.` : '';
+  return `Each truck fuels aircraft until its tank is empty, then refills at a fillstand.${refillText}`;
+}
+
+function forceNote(items) {
+  const parts = 'All four parts are needed, and FORCE pumps at the lowest GPM of the four.';
+  if (items.some(inUse)) return parts;
+  return `No FORCE data for this airfield. Enter units and GPM to include it. ${parts}`;
+}
+
+const groupNotes = { Hydrant: hydrantNote, 'Truck / refueler': truckNote, FORCE: forceNote };
 
 export default function EquipmentStep({ airfield, equipment, onChange, aircraftNames, aircraftTypes }) {
   const usedCategories = equipment.map((group) => group.category);
   const noHydrant = hasNoHydrant(airfield);
   const noHydrantHere = (name) => noHydrant && hydrantEquipment.includes(name);
-  const onlyHydrant = (category) => (equipmentCatalog[category] || []).every((name) => hydrantEquipment.includes(name));
+  const onlyHydrant = (category) => equipmentGroups[category].names.every((name) => hydrantEquipment.includes(name));
 
   function updateGroup(groupId, change) {
     onChange(equipment.map((group) => (group.id === groupId ? { ...group, ...change(group) } : group)));
@@ -46,13 +81,19 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
       id: newId(),
       name: '',
       units: 0,
+      max_units: null,
       connections: '',
       gpm: '',
       connection_gpm: '',
       capacity: '',
-      times: { ...defaultTimes[group.category] },
     };
     updateGroup(group.id, () => ({ items: [...group.items, item] }));
+  }
+
+  // Units can go down from what the airfield has, but not up.
+  function setUnits(groupId, item, value) {
+    const units = item.max_units !== null && value !== '' && Number(value) > item.max_units ? item.max_units : value;
+    updateItem(groupId, item.id, () => ({ units }));
   }
 
   // Equipment none of the selected aircraft can use is grayed out. If only some can't, they're named.
@@ -62,7 +103,7 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
   const summaryGroups = equipment
     .map((group) => {
       const items = group.items
-        .filter((item) => item.name && Number(item.units) > 0 && !isUnusable(group.category, item.name))
+        .filter((item) => inUse(item) && !isUnusable(group.category, item.name))
         .map((item) => `${item.units} ${item.name}`);
       return items.length ? `${group.category}: ${items.join(', ')}` : null;
     })
@@ -95,8 +136,8 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
   return (
     <StepBox title="3. Fuel equipment at airfield" summary={summary}>
       <p className="note">
-        Loaded from fuel_airfield_points for the selected airfield. Edit the values as needed. Each piece of equipment
-        has its own times.
+        Loaded from fuel_airfield_points for the selected airfield. Units can be lowered, but not above what the
+        airfield has. Each category has one set of times.
       </p>
       {noHydrant && (
         <p className="note warn-note">
@@ -107,17 +148,24 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
 
       {equipment.map((group) => {
         const picked = group.items.map((item) => item.name);
-        const choices = equipmentCatalog[group.category] || [];
+        const { names: choices = [], columns = [] } = equipmentGroups[group.category] || {};
+        const note = group.category ? groupNotes[group.category](group.items) : '';
         return (
           <div key={group.id} className="category-card">
             <div className="category-head">
               <select
                 className="category-name"
                 value={group.category}
-                onChange={(e) => updateGroup(group.id, () => ({ category: e.target.value, items: [] }))}
+                onChange={(e) =>
+                  updateGroup(group.id, () => ({
+                    category: e.target.value,
+                    items: [],
+                    times: { ...defaultTimes[e.target.value] },
+                  }))
+                }
               >
                 <option value="">Choose category</option>
-                {Object.keys(equipmentCatalog).map((category) => (
+                {Object.keys(equipmentGroups).map((category) => (
                   <option
                     key={category}
                     disabled={
@@ -137,21 +185,17 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
               <table className="equipment-table">
                 <colgroup>
                   <col />
-                  <col style={{ width: 46 }} />
-                  <col style={{ width: 78 }} />
-                  <col style={{ width: 52 }} />
-                  <col style={{ width: 68 }} />
-                  <col style={{ width: 58 }} />
+                  {columns.map((key) => (
+                    <col key={key} style={{ width: 76 }} />
+                  ))}
                   <col style={{ width: 32 }} />
                 </colgroup>
                 <thead>
                   <tr>
                     <th>Equipment</th>
-                    <th>Units</th>
-                    <th>Connections per unit</th>
-                    <th>Max GPM per unit</th>
-                    <th>Max GPM per connection</th>
-                    <th>Capacity (gal)</th>
+                    {columns.map((key) => (
+                      <th key={key}>{columnNames[key]}</th>
+                    ))}
                     <th />
                   </tr>
                 </thead>
@@ -159,20 +203,42 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
                   {group.items.map((item) => {
                     const cannot = item.name ? whoCantUse(aircraftTypes, aircraftNames, group.category, item.name) : [];
                     const unusableRow = item.name && isUnusable(group.category, item.name);
-                    let note = '';
-                    if (noHydrantHere(item.name)) note = 'Not available. This airfield has no hydrant system.';
-                    else if (unusableRow) note = `Not compatible with ${cannot.join(', ')}. Excluded from the plan.`;
-                    else if (cannot.length) note = `Not compatible with ${cannot.join(', ')}.`;
-                    const field = (key) => (
-                      <input
-                        type="number"
-                        min="0"
-                        placeholder="—"
-                        value={item[key]}
-                        onChange={(e) => updateItem(group.id, item.id, () => ({ [key]: e.target.value }))}
-                      />
-                    );
+                    let useNote = '';
+                    if (noHydrantHere(item.name)) useNote = 'Not available. This airfield has no hydrant system.';
+                    else if (unusableRow) useNote = `Not compatible with ${cannot.join(', ')}. Excluded from the plan.`;
+                    else if (cannot.length) useNote = `Not compatible with ${cannot.join(', ')}.`;
+                    const field = (key) => {
+                      if (key === 'capacity' && item.name === 'Fillstand') return <span className="not-used">n/a</span>;
+                      if (key === 'units') {
+                        return (
+                          <>
+                            <input
+                              type="number"
+                              min="0"
+                              max={item.max_units ?? undefined}
+                              value={item.units}
+                              onChange={(e) => setUnits(group.id, item, e.target.value)}
+                            />
+                            {item.max_units !== null && <span className="max-units">max {item.max_units}</span>}
+                          </>
+                        );
+                      }
+                      return (
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="—"
+                          value={item[key]}
+                          onChange={(e) => updateItem(group.id, item.id, () => ({ [key]: e.target.value }))}
+                        />
+                      );
+                    };
                     return [
+                      item.name === 'Fillstand' && (
+                        <tr key={`${item.id}-label`} className="refill-label">
+                          <td colSpan={columns.length + 2}>Where trucks refill</td>
+                        </tr>
+                      ),
                       <tr key={item.id} className={unusableRow ? 'unusable' : ''}>
                         <td className="item-cell">
                           <select
@@ -189,13 +255,11 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
                               </option>
                             ))}
                           </select>
-                          {note && <span className="use-note">{note}</span>}
+                          {useNote && <span className="use-note">{useNote}</span>}
                         </td>
-                        <td>{field('units')}</td>
-                        <td>{field('connections')}</td>
-                        <td>{field('gpm')}</td>
-                        <td>{field('connection_gpm')}</td>
-                        <td>{field('capacity')}</td>
+                        {columns.map((key) => (
+                          <td key={key}>{field(key)}</td>
+                        ))}
                         <td>
                           <button
                             type="button"
@@ -211,26 +275,23 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
                           </button>
                         </td>
                       </tr>,
-                      <tr key={`${item.id}-times`} className={unusableRow ? 'item-times unusable' : 'item-times'}>
-                        <td colSpan={7}>
-                          <TimesBox
-                            category={group.category}
-                            times={item.times}
-                            onChange={(key, value) =>
-                              updateItem(group.id, item.id, (old) => ({ times: { ...old.times, [key]: value } }))
-                            }
-                          />
-                        </td>
-                      </tr>,
                     ];
                   })}
                 </tbody>
               </table>
             </div>
+            {note && <p className="note group-note">{note}</p>}
+            {group.category && (
+              <TimesBox
+                category={group.category}
+                times={group.times}
+                onChange={(key, value) => updateGroup(group.id, (old) => ({ times: { ...old.times, [key]: value } }))}
+              />
+            )}
             <button
               type="button"
               className="add-equipment"
-              disabled={choices.every((choice) => picked.includes(choice))}
+              disabled={!group.category || choices.every((choice) => picked.includes(choice))}
               onClick={() => addItem(group)}
             >
               + Add equipment
@@ -241,8 +302,8 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
 
       <button
         type="button"
-        disabled={Object.keys(equipmentCatalog).every((category) => usedCategories.includes(category))}
-        onClick={() => onChange([...equipment, { id: newId(), category: '', items: [] }])}
+        disabled={Object.keys(equipmentGroups).every((category) => usedCategories.includes(category))}
+        onClick={() => onChange([...equipment, { id: newId(), category: '', times: {}, items: [] }])}
       >
         + Add category
       </button>

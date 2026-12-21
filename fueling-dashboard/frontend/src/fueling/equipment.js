@@ -1,4 +1,11 @@
+import { equipmentCatalog } from './reference';
+
 const number = (value) => Number(value) || 0;
+
+// The category the planner knows a piece of equipment by. The screen groups equipment differently.
+export function dataCategory(name) {
+  return Object.keys(equipmentCatalog).find((category) => equipmentCatalog[category].includes(name));
+}
 
 // Every FORCE part counts as one "FORCE" when checking what an aircraft can use.
 export function itemKey(category, name) {
@@ -28,8 +35,8 @@ export function noneCanUse(aircraftTypes, aircraftNames, category, name) {
 export function enteredEquipment(equipment) {
   return equipment.flatMap((group) =>
     group.items
-      .filter((item) => group.category && item.name && number(item.units) > 0)
-      .map((item) => ({ category: group.category, name: item.name, units: number(item.units) })),
+      .filter((item) => item.name && number(item.units) > 0)
+      .map((item) => ({ category: dataCategory(item.name), name: item.name, units: number(item.units) })),
   );
 }
 
@@ -42,7 +49,7 @@ export function fuelingEquipmentNames(equipment) {
 // Trucks start full, and that fuel is extra on top of fuel on hand.
 export function fuelInTrucks(equipment) {
   return equipment
-    .filter((group) => group.category === 'Fuel servicing vehicles')
     .flatMap((group) => group.items)
+    .filter((item) => dataCategory(item.name) === 'Fuel servicing vehicles')
     .reduce((sum, item) => sum + number(item.units) * number(item.capacity), 0);
 }

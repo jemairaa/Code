@@ -5,6 +5,7 @@ export const methods = [
   { key: 'all', name: 'All methods together' },
 ];
 
+// Categories as fuel_airfield_points and the planner name them. The planner staffs equipment in this order.
 export const equipmentCatalog = {
   Hydrant: ['Hydrant pit'],
   'Fuel servicing vehicles': ['R-9', 'R-11', 'R-12'],
@@ -13,11 +14,19 @@ export const equipmentCatalog = {
   FORCE: ['Bladder', 'R-18 pumping unit', 'R-19 filter separator', 'R-20 servicing platform'],
 };
 
-// Sample starting times in minutes. Each piece of equipment gets its own copy to edit.
+// Categories as the Equipment step shows them, with the columns each one needs. Trucks are the only equipment
+// that carries fuel, so only they have a capacity.
+export const equipmentGroups = {
+  Hydrant: { names: ['Hydrant pit', 'R-12', 'Hose Cart (MH-2 Series)'], columns: ['units', 'gpm'] },
+  'Truck / refueler': { names: ['R-9', 'R-11', 'Fillstand'], columns: ['units', 'gpm', 'capacity'] },
+  FORCE: { names: equipmentCatalog.FORCE, columns: ['units', 'gpm'] },
+};
+
+// Sample starting times in minutes, one set per category on screen.
 // Fillstands fill trucks, so they have no times of their own.
 export const defaultTimes = {
   Hydrant: { position: 5, bond: 2, hookup: 10, unhooking: 5, stow: 3 },
-  'Fuel servicing vehicles': {
+  'Truck / refueler': {
     position: 5,
     bond: 2,
     hookup: 10,
@@ -28,7 +37,6 @@ export const defaultTimes = {
     fillstand_hookup: 10,
     fillstand_unhooking: 5,
   },
-  'Hose carts': { position: 5, bond: 2, hookup: 10, unhooking: 5, stow: 3 },
   FORCE: { position: 10, bond: 2, hookup: 10, unhooking: 5, stow: 5 },
 };
 
