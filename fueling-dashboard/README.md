@@ -112,6 +112,11 @@ and key column are confirmed.
 - FORCE pumps at the lowest max GPM of its four parts (bladder, R-18, R-19, R-20).
 - The number of fillstands isn't used, only fillstand GPM, so trucks never wait in line to refill.
 - Moving between aircraft takes no time yet.
+- The Equipment step's hydrant note shows the per-aircraft limit set by the hydrant pit or R-12 GPM. The plan does
+  not use that limit yet.
+- The Equipment step no longer shows connections per unit or max GPM per connection. The values from
+  `fuel_airfield_points` are still sent to the planner, so equipment added by hand has none.
+- `mock/fem-airfield-feasibility.html` still shows the old Equipment step.
 - `aircraft_info_fuels` has no fuel type, so aircraft aren't checked against the airfield's fuel.
 - `multipoint_r11_exception` isn't read yet.
 - A hose cart with a Y-adapter splits its GPM evenly between its two hoses. That split is an assumption until it is
