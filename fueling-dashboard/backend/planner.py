@@ -681,6 +681,14 @@ def build_schedule(method, plan, inputs):
     pits = sum(row["units"] for row in rows if row["name"] == "Hydrant pit")
     pieces, missing_inputs, force_incomplete = make_pieces(method, rows)
 
+    # Hydrant equipment takes its fuel from one pit, so it can't pump faster than the pit. A blank pit GPM sets no
+    # limit.
+    pit_gpm = max((row["gpm"] for row in rows if row["name"] == "Hydrant pit" and row["units"] > 0), default=0)
+    if pit_gpm > 0:
+        for piece in pieces:
+            if piece["hydrant_fed"]:
+                piece["gpm"] = min(piece["gpm"], pit_gpm)
+
     # Only as many pieces run as the people entered can staff, the same crew all day. Hydrant equipment also needs
     # a free hydrant pit. A piece without one gets no crew, so that crew goes to the next piece in the order.
     per_equipment = inputs["per_equipment"] or 1

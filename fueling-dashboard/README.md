@@ -110,13 +110,12 @@ and key column are confirmed.
   aircraft's later loads are not fueled. Steps, refills, hookups and fuel pumped before 24:00 still count.
 - Hydrant equipment without a free hydrant pit gets no crew, so that crew goes to the next piece of equipment.
 - FORCE pumps at the lowest max GPM of its four parts (bladder, R-18, R-19, R-20).
+- R-12s and hose carts pump no faster than the hydrant pit's max GPM, since each takes its fuel from one pit.
 - The number of fillstands isn't used, only fillstand GPM, so trucks never wait in line to refill.
 - Moving between aircraft takes no time yet.
-- The Equipment step's hydrant note shows the per-aircraft limit set by the hydrant pit or R-12 GPM. The plan does
-  not use that limit yet.
 - The Equipment step no longer shows connections per unit or max GPM per connection. The values from
   `fuel_airfield_points` are still sent to the planner, so equipment added by hand has none.
-- `mock/fem-airfield-feasibility.html` still shows the old Equipment step.
+- `mock/fem-airfield-feasibility.html` still shows the old Equipment step. Its plan matches the backend's.
 - `aircraft_info_fuels` has no fuel type, so aircraft aren't checked against the airfield's fuel.
 - `multipoint_r11_exception` isn't read yet.
 - A hose cart with a Y-adapter splits its GPM evenly between its two hoses. That split is an assumption until it is

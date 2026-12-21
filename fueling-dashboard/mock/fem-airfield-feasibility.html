@@ -1504,6 +1504,15 @@
       }
     }
 
+    // Hydrant equipment takes its fuel from one pit, so it can't pump faster than the pit. A blank pit GPM sets no
+    // limit.
+    const pitGpm = Math.max(0, ...rows.filter((row) => row.name === 'Hydrant pit' && row.units > 0).map((row) => row.gpm));
+    if (pitGpm > 0) {
+      pieces.filter((piece) => piece.hydrantFed).forEach((piece) => {
+        piece.gpm = Math.min(piece.gpm, pitGpm);
+      });
+    }
+
     // Only as many pieces run as the people entered can staff, the same crew all day. The plan decides which
     // pieces get the crews. Hydrant equipment also needs a free hydrant pit. A piece without one gets no crew,
     // so that crew goes to the next piece in the order.
