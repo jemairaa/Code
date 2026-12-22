@@ -116,7 +116,12 @@ and key column are confirmed.
   only" and the plan doesn't use them. Other equipment the plan doesn't know, such as pumps, is listed under "not
   used by the plan yet".
 - The number of fillstands isn't used, only fillstand GPM, so trucks never wait in line to refill.
-- Moving between aircraft takes no time yet.
+- Equipment starts the day at its fillstand (trucks) or in the parking area (everything else). "Drive to the
+  first aircraft" and "Move to the next aircraft" are times entered per category. Blank takes no time. After a
+  refill, "Drive back" brings the truck to the aircraft, so no move time is added.
+- The Fuel check counts fuel on hand plus the fuel in staffed trucks only. A truck nobody drives can't deliver its
+  fuel, and hydrant equipment can't use truck fuel at all.
+- With fewer crews than equipment, the Personnel check is a warning only when some loads aren't fueled.
 - The Equipment step no longer shows connections per unit or max GPM per connection. The values from
   `fuel_airfield_points` are still sent to the planner, so equipment added by hand has none.
 - `mock/fem-airfield-feasibility.html` still shows the old Equipment step. Its plan matches the backend's.

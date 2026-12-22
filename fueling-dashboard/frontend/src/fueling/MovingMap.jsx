@@ -2,6 +2,7 @@ import { formatClock } from './format';
 import Icon, { IconKey, aircraftIcon, equipmentIcon, stepIcon } from './icons';
 import {
   DRIVE_TO,
+  DRIVING,
   MARKER_GAP,
   MARKER_H,
   MARKER_W,
@@ -14,6 +15,7 @@ import {
 } from './movingSteps';
 
 const CREW_SHOWN = 8;
+const routeColors = { hydrant: '#5DCAA5', truck: '#f0a23a' };
 
 // One small person per crew member, under the equipment marker. Light while the equipment is working.
 function Crew({ count, working }) {
@@ -96,12 +98,24 @@ export default function MovingMap({
     const stand = map.stands[k % standCount] || { x: 60, y: 26 };
     return [stand.x, stand.y + 18 + MARKER_H / 2 + slot * (MARKER_H + MARKER_GAP)];
   };
+  const parkingSpot = (slot) => [map.parking.x, map.parking.y + 18 + MARKER_H / 2 + slot * (MARKER_H + MARKER_GAP)];
+  // Trucks start the day at their fillstand, everything else in the parking area.
+  const startsAtStand = (k) => data.capacity[k] > 0 && map.stands.length > 0;
+  const homeSpot = (k, slot) => (startsAtStand(k) ? standSpot(k, slot) : parkingSpot(slot));
   const between = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  const usesHydrants = data.hydrantFed.some(Boolean);
+  const routeColor = (k) => {
+    if (data.hydrantFed[k]) return routeColors.hydrant;
+    return data.capacity[k] ? routeColors.truck : 'none';
+  };
   const followedAircraft = following && following.type === 'aircraft' ? data.tails.indexOf(following.key) : -1;
 
   const parked = states.map((state, k) => {
     if (state.place === 'aircraft') return aircraftSpot(state.aircraft, nextSlot(`aircraft ${state.aircraft}`));
     if (state.place === 'fillstand') return standSpot(k, nextSlot(`stand ${k % standCount}`));
+    if (state.place === 'home') {
+      return startsAtStand(k) ? standSpot(k, nextSlot(`stand ${k % standCount}`)) : parkingSpot(nextSlot('parking'));
+    }
     return null;
   });
 
@@ -111,10 +125,16 @@ export default function MovingMap({
     const current = state.current;
     let pos = parked[k];
     if (state.place === 'to fillstand') {
-      const start = state.cameFrom === 'fillstand' ? standSpot(k, 0) : aircraftSpot(state.cameFromAircraft, 0);
+      let start = aircraftSpot(state.cameFromAircraft, 0);
+      if (state.cameFrom === 'fillstand' || state.cameFrom === 'home') start = homeSpot(k, 0);
       pos = between(start, standSpot(k, 0), state.part);
     } else if (state.place === 'back') {
       pos = between(standSpot(k, 0), aircraftSpot(state.aircraft, 0), state.part);
+    } else if (state.place === 'driving') {
+      let start = aircraftSpot(state.cameFromAircraft, 0);
+      if (state.cameFrom === 'home') start = homeSpot(k, 0);
+      else if (state.cameFrom === 'fillstand') start = standSpot(k, 0);
+      pos = between(start, aircraftSpot(state.aircraft, 0), state.part);
     }
     const lit =
       !following ||
@@ -140,8 +160,8 @@ export default function MovingMap({
       }
     }
 
-    // Moving to the next aircraft has no time, so a parked marker glides there on screen (the slide class) instead
-    // of jumping. Trips to and from the fillstand follow the clock instead.
+    // A drive with no time entered still glides on screen (the slide class) instead of jumping. Timed drives and
+    // trips to and from the fillstand follow the clock instead.
     const doing = current ? `${current.name} at ${data.tails[current.aircraft]}` : 'Waiting for its next aircraft';
     let tip = `${unit.label}\n${doing}`;
     if (current) {
@@ -168,6 +188,8 @@ export default function MovingMap({
           height={MARKER_H}
           rx="10"
           fill={current ? stepColor(current.where) : stepColors.idle}
+          stroke={routeColor(k)}
+          strokeWidth="2"
         />
         <Icon name={equipmentIcon(unit.name)} size={14} x={-MARKER_W / 2 + 4} y={-7} color="#0f2433" />
         <text y="4" textAnchor="middle" fontSize="11" fontWeight="700" fill="#0f2433">
@@ -265,6 +287,9 @@ export default function MovingMap({
           height="4"
           fill="#5fb0e6"
         />
+        {usesHydrants && (
+          <rect x={x + TILE_W / 2 + 3} y={y + TILE_H / 2 - 8} width="8" height="8" rx="1" fill={routeColors.hydrant} />
+        )}
       </g>
     );
   });
@@ -304,6 +329,16 @@ export default function MovingMap({
             </text>
           </g>
         ))}
+        {map.stands.length > 0 && (
+          <text x={14} y={map.stands[0].y - 22} fontSize="11" fontWeight="700" fill={routeColors.truck}>
+            Where trucks refill
+          </text>
+        )}
+        {map.parking && (
+          <text x={14} y={map.parking.y + 4} fontSize="11" fontWeight="700" fill="#b8cad7">
+            Equipment parking
+          </text>
+        )}
         {map.stands.map((stand, i) => (
           <g key={i}>
             <rect x={14} y={stand.y - 13} width={MARKER_W} height="26" rx="3" fill="#183b52" stroke="#3b6683" />
@@ -328,10 +363,10 @@ export default function MovingMap({
           <span className="swatch" style={{ background: stepColors.pump }} />
           Pumping (each blue line is a hose)
         </li>
-        {data.units.some((unit) => data.steps[unit.label].some((step) => step.where === DRIVE_TO)) && (
+        {data.units.some((unit) => data.steps[unit.label].some((step) => [DRIVE_TO, DRIVING].includes(step.where))) && (
           <li>
             <span className="swatch" style={{ background: stepColors.trip }} />
-            Truck driving to, at, or back from the fillstand
+            Driving, or at the fillstand
           </li>
         )}
         {data.capacity.some((capacity) => capacity > 0) && (
@@ -344,9 +379,22 @@ export default function MovingMap({
           <span className="swatch" style={{ background: stepColors.idle }} />
           Waiting for its next aircraft
         </li>
+        {usesHydrants && (
+          <li>
+            <span className="swatch" style={{ border: `2px solid ${routeColors.hydrant}` }} />
+            Hydrant equipment (connects at the hydrant pit beside each aircraft, the small square)
+          </li>
+        )}
+        {data.capacity.some((capacity) => capacity > 0) && (
+          <li>
+            <span className="swatch" style={{ border: `2px solid ${routeColors.truck}` }} />
+            Truck (refills at a fillstand)
+          </li>
+        )}
         <li>
-          Click an aircraft or a piece of equipment to follow it. No time has been assigned to movement between
-          aircraft, so equipment slides there on screen without using any time.
+          Click an aircraft or a piece of equipment to follow it. Equipment starts the day at its fillstand or in the
+          parking area. Drives use the times entered on the Equipment step; a blank time takes no time, so the equipment
+          slides there on screen.
         </li>
       </ul>
     </>

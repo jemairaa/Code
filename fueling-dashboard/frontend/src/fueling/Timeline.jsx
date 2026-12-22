@@ -134,18 +134,25 @@ export default function Timeline({ result, aircraftTypes, clock, onClockChange }
       const inner = [];
       unitVisits[unit.label].forEach((visit, i) => {
         if (visit.pre_segs.length && visit.pre_start < DAY) {
-          used.add('refill');
+          // Before a fueling, equipment either refills first or drives to the aircraft, never both.
+          const driving = visit.pre_segs[0][0] === 'drive';
+          const kind = driving ? 'driving' : 'refill';
+          const end = visit.pre_start + visit.pre_segs.reduce((sum, seg) => sum + seg[1], 0);
+          const tip = driving
+            ? `${unit.label}: ${visit.pre_segs[0][2]} (${visit.tail})\n${formatClock(visit.pre_start)} to ${formatClock(end)}`
+            : `${unit.label} refilling before ${visit.tail}\n${formatClock(visit.pre_start)} to ` +
+              `${formatClock(end)}\nIt refills first so it has enough fuel for the whole aircraft.`;
+          used.add(kind);
           inner.push(
             <div
-              key={`refill-${i}`}
-              className="visit refill"
-              style={{ left: px(visit.pre_start), width: px(Math.min(visit.start, DAY) - visit.pre_start) }}
-              data-tip={
-                `${unit.label} refilling before ${visit.tail}\n${formatClock(visit.pre_start)} to ` +
-                `${formatClock(visit.start)}\nIt refills first so it has enough fuel for the whole aircraft.`
-              }
+              key={`${kind}-${i}`}
+              className={`visit ${kind}`}
+              style={{ left: px(visit.pre_start), width: px(Math.min(end, DAY) - visit.pre_start) }}
+              data-tip={tip}
             >
-              {px(Math.min(visit.start, DAY) - visit.pre_start) >= 18 && <Icon name="fill" size={14} color="#0f2433" />}
+              {px(Math.min(end, DAY) - visit.pre_start) >= 18 && (
+                <Icon name={driving ? 'drive' : 'fill'} size={14} color="#0f2433" />
+              )}
             </div>,
           );
         }
@@ -210,9 +217,9 @@ export default function Timeline({ result, aircraftTypes, clock, onClockChange }
     const rows = Object.entries(aircraftVisits).map(([tail, visits]) => {
       const inner = [];
       visits.forEach((visit, i) => {
-        const why = visit.pre_segs.length
-          ? `${visit.unit} refills first so it has enough fuel.`
-          : 'The aircraft is ready, but no compatible staffed equipment is available.';
+        let why = 'The aircraft is ready, but no compatible staffed equipment is available.';
+        if (visit.pre_segs.length && visit.pre_segs[0][0] === 'drive') why = `${visit.unit} is driving to it.`;
+        else if (visit.pre_segs.length) why = `${visit.unit} refills first so it has enough fuel.`;
         const landed = visit.ready - visit.cool_down;
         if (visit.sortie_minutes && landed - visit.sortie_minutes < DAY) {
           const from = landed - visit.sortie_minutes;
@@ -416,6 +423,7 @@ export default function Timeline({ result, aircraftTypes, clock, onClockChange }
     legend.push(swatch('paused', { background: '#b9dcf3' }, 'Lighter part: fueling paused while the truck refills'));
   if (used.has('refill'))
     legend.push(swatch('refill', { background: '#c9a14a' }, 'Truck refilling before its next aircraft'));
+  if (used.has('driving')) legend.push(swatch('driving', { background: '#d9b98a' }, 'Driving to the aircraft'));
   if (used.has('flying')) legend.push(swatch('flying', { background: '#c3b4ea' }, 'Aircraft flying its sortie'));
   if (used.has('cooling'))
     legend.push(swatch('cooling', { background: '#9fd3c7' }, 'Aircraft cooling down before its next load'));

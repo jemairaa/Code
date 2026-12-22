@@ -70,7 +70,7 @@ export default function MovingView({ result, aircraftTypes, clock, onClockChange
   }
 
   const moment = statesAt(data, t);
-  const { states, pumpingNow, refills, peopleWorking } = moment;
+  const { states, pumpingNow, refills, byRoute, peopleWorking } = moment;
 
   const loadsFueled = data.done.filter((item) => item.time <= t).length;
 
@@ -150,6 +150,15 @@ export default function MovingView({ result, aircraftTypes, clock, onClockChange
           </span>
           <span>
             Pumping now<strong>{pumpingNow}</strong>
+          </span>
+          <span>
+            Hydrant<strong>{byRoute.hydrantPumping} pumping</strong>
+          </span>
+          <span>
+            Trucks
+            <strong>
+              {byRoute.truckPumping} pumping, {byRoute.truckRefilling} refilling
+            </strong>
           </span>
           <span>
             People working now

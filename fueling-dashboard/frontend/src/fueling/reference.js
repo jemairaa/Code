@@ -44,6 +44,8 @@ export const defaultTimes = {
 };
 
 export const timeFields = [
+  ['drive_out', 'Drive to the first aircraft'],
+  ['move', 'Move to the next aircraft'],
   ['position', 'Position the equipment'],
   ['bond', 'Bond'],
   ['hookup', 'Hookup'],
