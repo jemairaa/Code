@@ -313,7 +313,23 @@ class FuelingDay:
 
     def fueling_start(self, unit, fuel_load, ready):
         refill_time = refill_minutes(unit, self.fillstand) if self.needs_refill_first(unit, fuel_load) else 0
-        return max(unit["clock"] + refill_time, ready)
+        return max(unit["clock"] + refill_time + self.drive(unit, fuel_load)[0], ready)
+
+    def drive(self, unit, fuel_load):
+        # Equipment drives from where it starts the day to its first aircraft, then from one aircraft to the next.
+        # After a refill it comes straight from the fillstand ("Drive back"), so there's no extra drive.
+        if self.needs_refill_first(unit, fuel_load):
+            return 0, ""
+        if unit["visits"]:
+            return minutes(unit["times"].get("move")), "Move to the next aircraft"
+        return minutes(unit["times"].get("drive_out")), "Drive to the first aircraft"
+
+    def drive_and_refill(self, unit, fuel_load, pre_segs):
+        drive, name = self.drive(unit, fuel_load)
+        if self.needs_refill_first(unit, fuel_load):
+            self.refill(unit, pre_segs)
+        if drive:
+            pre_segs.append(["drive", drive, name])
 
     def has_fuel_for(self, unit, fuel_load):
         # Every load is a full fill, so the fuel for all of it has to be there.
@@ -514,8 +530,7 @@ class FuelingDay:
 
         pre_start = unit["clock"]
         pre_segs = []
-        if self.needs_refill_first(unit, info["fuel_load"]):
-            self.refill(unit, pre_segs)
+        self.drive_and_refill(unit, info["fuel_load"], pre_segs)
         times = unit["times"]
         segs = self.first_steps(unit)
 
@@ -596,8 +611,7 @@ class FuelingDay:
         for unit in r11s:
             pre_start = unit["clock"]
             pre_segs = []
-            if self.needs_refill_first(unit, info["fuel_load"]):
-                self.refill(unit, pre_segs)
+            self.drive_and_refill(unit, info["fuel_load"], pre_segs)
             trucks.append(
                 {
                     "unit": unit,

@@ -6,6 +6,7 @@ export const PUMPING = 'pumping';
 export const DRIVE_TO = 'drive to';
 export const AT_FILLSTAND = 'at fillstand';
 export const DRIVE_BACK = 'drive back';
+export const DRIVING = 'driving to aircraft';
 
 export const MARKER_W = 88;
 export const MARKER_H = 20;
@@ -16,6 +17,7 @@ export const stepColors = { setup: '#e6eef4', pump: '#5fb0e6', trip: '#c9a14a', 
 
 function stepWhere([kind, , label]) {
   if (kind === 'pumping') return PUMPING;
+  if (kind === 'drive') return DRIVING;
   if (label.startsWith('Drive to')) return DRIVE_TO;
   if (label.startsWith('Drive back')) return DRIVE_BACK;
   if (isRefillStep(kind)) return AT_FILLSTAND;
@@ -107,6 +109,7 @@ export function buildSteps(result, aircraftTypes) {
     done,
     log: aircraftSteps.flat().sort((a, b) => a.from - b.from),
     capacity: units.map((unit) => (unit.is_truck ? unit.capacity : 0)),
+    hydrantFed: units.map((unit) => unit.hydrant_fed),
     // People: the same crew stays with its piece of equipment all day. A hose cart's crew shows on its first hose.
     perEquipment: result.per_equipment || 1,
     available: result.available,
@@ -116,11 +119,15 @@ export function buildSteps(result, aircraftTypes) {
   };
 }
 
-export function layoutMap(data, width, fillstands) {
+export function layoutMap(data, width, fillstandCount) {
+  // Fillstands only matter to trucks.
+  const fillstands = data.capacity.some((capacity) => capacity > 0) ? fillstandCount : 0;
   const truckCount = data.capacity.filter((capacity) => capacity > 0).length;
   const perStand = fillstands ? Math.ceil(truckCount / fillstands) : 0;
   const standGap = Math.max(70, 36 + perStand * (MARKER_H + MARKER_GAP));
-  const left = fillstands ? MARKER_W + 40 : 10;
+  // Without a fillstand, trucks start the day in the parking area too.
+  const parkedCount = fillstands ? data.capacity.filter((capacity) => !capacity).length : data.capacity.length;
+  const left = fillstands || parkedCount ? MARKER_W + 40 : 10;
   const columnWidth = MARKER_W + 14;
   const rowHeight = TILE_H + 24 + 2 * (MARKER_H + MARKER_GAP) + 16;
   const perRow = Math.max(1, Math.floor((width - left - 10) / columnWidth));
@@ -141,9 +148,12 @@ export function layoutMap(data, width, fillstands) {
   });
 
   const stands = [];
-  for (let i = 0; i < fillstands; i++) stands.push({ x: 14 + MARKER_W / 2, y: 26 + i * standGap });
-  const height = Math.max(y, fillstands * standGap + 10);
-  return { spots, stands, typeLabels, notWorking: { x: 10, y: height + 10 }, height: height + 70 };
+  for (let i = 0; i < fillstands; i++) stands.push({ x: 14 + MARKER_W / 2, y: 40 + i * standGap });
+  // Equipment that never goes to a fillstand (R-12s, hose carts, FORCE) starts the day here.
+  const parking = parkedCount ? { x: 14 + MARKER_W / 2, y: 40 + fillstands * standGap + 20 } : null;
+  const leftHeight = parking ? parking.y + parkedCount * (MARKER_H + MARKER_GAP) + 10 : fillstands * standGap + 24;
+  const height = Math.max(y, leftHeight);
+  return { spots, stands, parking, typeLabels, notWorking: { x: 10, y: height + 10 }, height: height + 70 };
 }
 
 export function statesAt(data, t) {
@@ -151,9 +161,10 @@ export function statesAt(data, t) {
   const workingPieces = new Set();
   let pumpingNow = 0;
   let refills = 0;
+  const byRoute = { hydrantPumping: 0, truckPumping: 0, truckRefilling: 0 };
   const states = data.units.map((unit, k) => {
     const list = data.steps[unit.label];
-    const state = { place: 'aircraft', aircraft: list[0].aircraft, current: null, part: 0, fuel: data.capacity[k] };
+    const state = { place: 'home', aircraft: list[0].aircraft, current: null, part: 0, fuel: data.capacity[k] };
     for (const step of list) {
       if (step.from > t) break;
       const part = Math.min(1, (t - step.from) / Math.max(1, step.to - step.from));
@@ -178,8 +189,14 @@ export function statesAt(data, t) {
       if (step.where === DRIVE_TO) state.place = 'to fillstand';
       else if (step.where === AT_FILLSTAND) state.place = 'fillstand';
       else if (step.where === DRIVE_BACK) state.place = 'back';
+      else if (step.where === DRIVING) state.place = 'driving';
       else state.place = 'aircraft';
-      if (step.where === PUMPING) pumpingNow += 1;
+      if (step.where === PUMPING) {
+        pumpingNow += 1;
+        if (data.hydrantFed[k]) byRoute.hydrantPumping += 1;
+        else if (data.capacity[k]) byRoute.truckPumping += 1;
+      }
+      if (['to fillstand', 'fillstand', 'back'].includes(state.place)) byRoute.truckRefilling += 1;
       break;
     }
     return state;
@@ -189,6 +206,7 @@ export function statesAt(data, t) {
     pumpedInto,
     pumpingNow,
     refills,
+    byRoute,
     workingPieces,
     peopleWorking: workingPieces.size * data.perEquipment,
   };

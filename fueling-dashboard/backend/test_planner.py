@@ -233,3 +233,71 @@ def test_type_iii_hydrants_count_as_pits():
     inputs = {**TANKER_SURGE, "equipment": [r12, pit]}
     schedule = build_schedule("hydrant", TRUCKS_PICK, inputs)
     assert [(unit["not_running"], unit["lane_gpm"]) for unit in schedule["units"]] == [("", 600)]
+
+
+def fuel_limit(result):
+    return next(limit for limit in result["limits"] if limit["name"] == "Fuel")
+
+
+def test_fuel_check_counts_only_fuel_in_staffed_trucks():
+    # 900,000 on hand, and 30 people make 10 crews for 10 trucks. Only the staffed trucks' fuel can be used.
+    short = {**TANKER_SURGE, "fuel_on_hand": 400000}
+    text = fuel_limit(evaluate("trucks", short))["text"]
+    assert "400,000 gal on hand and 58,000 gal in staffed trucks" in text
+
+
+def test_fuel_check_leaves_out_truck_fuel_for_hydrant_plans():
+    pit = {**TANKER_SURGE["equipment"][2], "category": "Hydrant", "name": "Hydrant pit", "units": 4, "gpm": 600}
+    r12 = {
+        **TANKER_SURGE["equipment"][1],
+        "name": "R-12",
+        "units": 4,
+        "gpm": 1000,
+        "connection_gpm": 600,
+        "capacity": 0,
+    }
+    inputs = {**TANKER_SURGE, "fuel_on_hand": 400000, "equipment": TANKER_SURGE["equipment"] + [pit, r12]}
+    text = fuel_limit(evaluate("hydrant", inputs))["text"]
+    assert "400,000 gal on hand and 0 gal in staffed trucks" in text
+
+
+def test_fewer_crews_than_equipment_is_fine_when_every_load_is_fueled():
+    small_day = {
+        **TANKER_SURGE,
+        "aircraft": [{"name": "F-16", "quantity": 2, "sorties": 1, "cool_down": 15, "priority": 99}],
+        "people": {"Servicing crew member": 1, "Refueling operator": 1, "Fuel servicing equipment operator": 1},
+    }
+    personnel = next(limit for limit in evaluate("trucks", small_day)["limits"] if limit["name"] == "Personnel")
+    assert personnel["status"] == "ok"
+    assert (
+        personnel["text"]
+        == "1 of 10 pieces of equipment staffed (3 people, 3 each). That was enough to fuel every load."
+    )
+
+
+def test_equipment_drives_out_and_moves_between_aircraft():
+    times = {**TRUCK_TIMES, "drive_out": 6, "move": 3}
+    r11 = {**TANKER_SURGE["equipment"][1], "units": 1, "times": times}
+    fillstand = TANKER_SURGE["equipment"][2]
+    inputs = {
+        **TANKER_SURGE,
+        "aircraft": [{"name": "F-16", "quantity": 2, "sorties": 1, "cool_down": 15, "priority": 99}],
+        "equipment": [r11, fillstand],
+    }
+    visits = build_schedule("trucks", TRUCKS_PICK, inputs)["units"][0]["visits"]
+    assert [visit["pre_segs"] for visit in visits] == [
+        [["drive", 6, "Drive to the first aircraft"]],
+        [["drive", 3, "Move to the next aircraft"]],
+    ]
+    assert [visit["start"] for visit in visits] == [6, visits[0]["aircraft_done"] + 3]
+
+
+def test_blank_travel_times_take_no_time():
+    r11 = {**TANKER_SURGE["equipment"][1], "units": 1}
+    inputs = {
+        **TANKER_SURGE,
+        "aircraft": [{"name": "F-16", "quantity": 2, "sorties": 1, "cool_down": 15, "priority": 99}],
+        "equipment": [r11, TANKER_SURGE["equipment"][2]],
+    }
+    visits = build_schedule("trucks", TRUCKS_PICK, inputs)["units"][0]["visits"]
+    assert [visit["pre_segs"] for visit in visits] == [[], []]

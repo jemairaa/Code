@@ -107,10 +107,10 @@ def load_types(schedule):
     return list(dict.fromkeys(load["name"] for load in schedule["loads"]))
 
 
-def fuel_in_trucks(rows):
-    # Trucks start full, and that fuel is extra on top of fuel on hand.
-    trucks = [row for row in rows if row["category"] == "Fuel servicing vehicles" and row["capacity"] > 0]
-    return sum(row["units"] * row["capacity"] for row in trucks)
+def fuel_in_staffed_trucks(schedule):
+    # Trucks start full, and that fuel is extra on top of fuel on hand. A truck nobody drives can't deliver its fuel,
+    # and a plan without trucks can't use it at all.
+    return sum(unit["capacity"] for unit in schedule["units"] if unit["is_truck"] and unit["staffed"])
 
 
 def check_fuel(checks, schedule, inputs):
@@ -149,16 +149,17 @@ def check_fuel(checks, schedule, inputs):
         checks.problem("Fighter rated", f"The airfield is not rated for fighter aircraft ({joined(fighters)}).")
 
     needed = sum(types.get(load["name"], {}).get("fuel_load") or 0 for load in schedule["loads"])
-    in_trucks = fuel_in_trucks(inputs["equipment"])
+    in_trucks = fuel_in_staffed_trucks(schedule)
     available = (on_hand or 0) + in_trucks
+    source = f"{on_hand or 0:,} gal on hand and {in_trucks:,} gal in staffed trucks"
     if needed > available:
-        text = (
-            f"The loads require {needed:,} gal, but only {available:,} gal is available "
-            f"({on_hand or 0:,} gal on hand and {in_trucks:,} gal in the trucks)."
+        checks.problem(
+            "Fuel",
+            f"The loads require {needed:,} gal, but only {available:,} gal is available ({source}).",
+            blocks=True,
         )
-        checks.problem("Fuel", text, blocks=True)
     else:
-        checks.ok("Fuel", f"Needs {needed:,} of {available:,} gal available.")
+        checks.ok("Fuel", f"Needs {needed:,} of {available:,} gal available ({source}).")
 
 
 def check_dispensing(checks, inputs, method):
@@ -262,7 +263,13 @@ def check_people_and_time(checks, schedule, inputs):
     # Hydrant equipment without a pit can't run, so it doesn't need a crew.
     can_run = [piece for piece in pieces if not piece["no_pit"]]
     staffed = len([piece for piece in pieces if piece["staffed"]])
-    if can_run and staffed < len(can_run):
+    if can_run and staffed < len(can_run) and len(fueled) == total_loads:
+        text = (
+            f"{staffed} of {len(can_run)} pieces of equipment staffed ({available} people, {per_equipment} each). "
+            "That was enough to fuel every load."
+        )
+        checks.ok("Personnel", text)
+    elif can_run and staffed < len(can_run):
         more = len(can_run) * per_equipment - available
         text = (
             f"Only {staffed} of {len(can_run)} pieces of equipment can be staffed ({available} people available, "
@@ -379,6 +386,7 @@ def unit_summary(unit):
         "name",
         "piece_label",
         "is_truck",
+        "hydrant_fed",
         "capacity",
         "connections",
         "lanes",

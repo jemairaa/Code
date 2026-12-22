@@ -348,6 +348,7 @@
   .people-number.inside { color: #0f2433; font-weight: 700; }
   .fueling { background: #5fb0e6; }
   .refill { background: #c9a14a; }
+  .driving { background: #d9b98a; }
   .waiting { background: repeating-linear-gradient(135deg, #e0565b 0 3px, transparent 3px 7px); border: 1px solid #e0565b; opacity: 0.85; }
   .tl-row.short-loads .tl-label small { color: #f0a23a; }
   .seg + .seg { border-left: 1px solid #183b52; }
@@ -759,6 +760,8 @@
       ],
       equipment: equipmentSetup({
         pits: 67, pitName: 'Type III hydrant', r9: 0, r11: 33, r12: 14, fillstands: 4, fillstandGpm: 400, hoseCarts: 0,
+        // Sample drive times, to show equipment driving out and between aircraft.
+        truckTimes: { driveOut: 5, move: 3 }, hydrantTimes: { driveOut: 5, move: 3 },
       }),
       people: { 'Servicing crew member': 10, 'Refueling operator': 10, 'Fuel servicing equipment operator': 10 },
     },
@@ -1112,6 +1115,8 @@
   };
 
   const timeFields = [
+    ['driveOut', 'Drive to the first aircraft'],
+    ['move', 'Move to the next aircraft'],
     ['position', 'Position the equipment'],
     ['bond', 'Bond'],
     ['hookup', 'Hookup'],
@@ -1627,7 +1632,21 @@
 
     function fuelingStart(unit, info, ready) {
       const refillTime = needsRefillFirst(unit, info.aircraftFuelLoad) ? refillMinutes(unit) : 0;
-      return Math.max(unit.clock + refillTime, ready);
+      return Math.max(unit.clock + refillTime + drive(unit, info.aircraftFuelLoad)[0], ready);
+    }
+
+    // Equipment drives from where it starts the day to its first aircraft, then from one aircraft to the next.
+    // After a refill it comes straight from the fillstand ("Drive back"), so there's no extra drive.
+    function drive(unit, fuelLoad) {
+      if (needsRefillFirst(unit, fuelLoad)) return [0, ''];
+      if (unit.visits.length) return [minutes(unit.times.move), 'Move to the next aircraft'];
+      return [minutes(unit.times.driveOut), 'Drive to the first aircraft'];
+    }
+
+    function driveAndRefill(unit, fuelLoad, preSegs) {
+      const [driveMinutes, name] = drive(unit, fuelLoad);
+      if (needsRefillFirst(unit, fuelLoad)) refill(unit, preSegs);
+      if (driveMinutes) preSegs.push(['drive', driveMinutes, name]);
     }
 
     // Every load is a full fill, so the fuel for all of it has to be there.
@@ -1811,7 +1830,7 @@
             const segsByTruck = r11s.map(({ u }) => {
               const preSegs = [];
               const preStart = u.clock;
-              if (needsRefillFirst(u, info.aircraftFuelLoad)) refill(u, preSegs);
+              driveAndRefill(u, info.aircraftFuelLoad, preSegs);
               return { u, preSegs, preStart, segs: stepSegs(u) };
             });
             // Both trucks pump together. When their fuel runs out they both go refill and come back.
@@ -1871,7 +1890,7 @@
       const start = single.start;
       const preStart = unit.clock;
       const preSegs = [];
-      if (needsRefillFirst(unit, info.aircraftFuelLoad)) refill(unit, preSegs);
+      driveAndRefill(unit, info.aircraftFuelLoad, preSegs);
       const t = unit.times;
       const gpm = single.gpm;
       const segs = stepSegs(unit);
@@ -2073,7 +2092,10 @@
     const types = [...new Set(loadsList.map((load) => load.name))];
     const noFuelLoad = types.filter((name) => !aircraftTypes[name] || !aircraftTypes[name].aircraftFuelLoad);
     const fuelNeeded = loadsList.reduce((sum, load) => sum + ((aircraftTypes[load.name] || {}).aircraftFuelLoad || 0), 0);
-    const fuelAvailable = (onHand || 0) + fuelInTrucks();
+    // A truck nobody drives can't deliver its fuel, and a plan without trucks can't use it at all.
+    const inStaffedTrucks = units.filter((unit) => unit.isTruck && unit.staffed).reduce((sum, unit) => sum + unit.capacity, 0);
+    const fuelAvailable = (onHand || 0) + inStaffedTrucks;
+    const fuelSource = `${(onHand || 0).toLocaleString()} gal on hand and ${inStaffedTrucks.toLocaleString()} gal in staffed trucks`;
     // Only aircraft with a fuel type in the data are checked against the airfield's fuel.
     const knownFuel = types.filter((name) => aircraftTypes[name] && aircraftTypes[name].fuelType);
     const wrongFuel = airfield ? knownFuel.filter((name) => aircraftTypes[name].fuelType !== airfield.fuelType) : [];
@@ -2103,9 +2125,9 @@
     }
     if (fuelNeeded > fuelAvailable) {
       add('bad', 'Fuel', `The loads require ${fuelNeeded.toLocaleString()} gal, but only ${fuelAvailable.toLocaleString()} gal is available ` +
-        `(${(onHand || 0).toLocaleString()} gal on hand and ${fuelInTrucks().toLocaleString()} gal in the trucks).`, true);
+        `(${fuelSource}).`, true);
     } else {
-      add('ok', 'Fuel', `Needs ${fuelNeeded.toLocaleString()} of ${fuelAvailable.toLocaleString()} gal available.`);
+      add('ok', 'Fuel', `Needs ${fuelNeeded.toLocaleString()} of ${fuelAvailable.toLocaleString()} gal available (${fuelSource}).`);
     }
 
     const how = dispensingMethod(airfield);
@@ -2156,7 +2178,10 @@
     if (tooLong.length) add('bad', 'One load', `A single load for ${tooLong.join(', ')} cannot be completed within 24 hours using this method.`, true);
 
     // Personnel. Hydrant equipment without a pit can't run, so it doesn't need a crew.
-    if (pieceCount && staffedCount < pieceCount) {
+    if (pieceCount && staffedCount < pieceCount && fueled.length === totalLoads) {
+      add('ok', 'Personnel', `${staffedCount} of ${pieceCount} pieces of equipment staffed (${available} people, ` +
+        `${perEquipment} each). That was enough to fuel every load.`);
+    } else if (pieceCount && staffedCount < pieceCount) {
       const more = pieceCount * perEquipment - available;
       add('bad', 'Personnel', `Only ${staffedCount} of ${pieceCount} pieces of equipment can be staffed (${available} people ` +
         `available, ${perEquipment} required for each). Staffing all ${pieceCount} requires ${more} more ` +
@@ -2329,7 +2354,7 @@
     pumping: 'Pumping',
     unhooking: 'Unhooking',
     stow: 'Stow',
-    drive: 'Driving to or from the fillstand',
+    drive: 'Driving',
     fill: 'Filling at the fillstand',
     wait: 'Waiting',
   };
@@ -2358,7 +2383,7 @@
     if (!stepName) return 'wait';
     const starts = [
       ['Cool down', 'coolDown'], ['Position', 'position'], ['Bond', 'bond'], ['Hookup', 'hookup'], ['Pumping', 'pumping'],
-      ['Unhooking', 'unhooking'], ['Stow', 'stow'], ['Drive', 'drive'], ['Fill', 'fill'], ['Flying', 'flying'],
+      ['Unhooking', 'unhooking'], ['Stow', 'stow'], ['Drive', 'drive'], ['Move', 'drive'], ['Fill', 'fill'], ['Flying', 'flying'],
     ];
     const found = starts.find(([start]) => stepName.startsWith(start));
     return found ? found[1] : 'wait';
@@ -2459,17 +2484,23 @@
         let inner = '';
         unit.visits.forEach((visit) => {
           if (visit.preSegs.length && visit.preStart < day) {
-            const end = Math.min(visit.start, day);
-            used.add('refill');
-            inner += `<div class="visit refill" style="left: ${px(visit.preStart)}px; width: ${px(end - visit.preStart)}px" ` +
-              `data-tip="${unit.label} refilling before ${visit.tail}\n${formatClock(visit.preStart)} to ${formatClock(visit.start)}\n` +
-              `It refills first so it has enough fuel for the whole aircraft.">${px(end - visit.preStart) >= 18 ? iconSvg('fill', 14, '#0f2433') : ''}</div>`;
+            // Before a fueling, equipment either refills first or drives to the aircraft, never both.
+            const driving = visit.preSegs[0][0] === 'drive';
+            const until = visit.preStart + visit.preSegs.reduce((sum, seg) => sum + seg[1], 0);
+            const end = Math.min(until, day);
+            const tip = driving
+              ? `${unit.label}: ${visit.preSegs[0][2]} (${visit.tail})\n${formatClock(visit.preStart)} to ${formatClock(until)}`
+              : `${unit.label} refilling before ${visit.tail}\n${formatClock(visit.preStart)} to ${formatClock(until)}\n` +
+                'It refills first so it has enough fuel for the whole aircraft.';
+            used.add(driving ? 'driving' : 'refill');
+            inner += `<div class="visit ${driving ? 'driving' : 'refill'}" style="left: ${px(visit.preStart)}px; width: ${px(end - visit.preStart)}px" ` +
+              `data-tip="${tip}">${px(end - visit.preStart) >= 18 ? iconSvg(driving ? 'drive' : 'fill', 14, '#0f2433') : ''}</div>`;
           }
           const color = aircraftColors[visit.aircraft] || '#5fb0e6';
           used.add(`type:${visit.aircraft}`);
           inner += barHtml(visit.start, visit.segs, color, visit.aircraft, fuelingTip(`${unit.label} fueling ${visit.tail}`, visit),
             aircraftIcon(visit.aircraft));
-          if (visit.aircraftDone < day) {
+          if (visit.aircraftDone < day && !Number(unit.times.move)) {
             used.add('movement');
             inner += `<div class="movement" style="left: ${px(visit.aircraftDone)}px" data-tip="Movement to the next aircraft\nNo time has been assigned to movement."></div>`;
           }
@@ -2506,9 +2537,9 @@
         const visits = aircraftVisits[tail];
         let inner = '';
         visits.forEach((visit) => {
-          const why = visit.preSegs.length
-            ? `${visit.unit} refills first so it has enough fuel.`
-            : 'The aircraft is ready, but no compatible staffed equipment is available.';
+          let why = 'The aircraft is ready, but no compatible staffed equipment is available.';
+          if (visit.preSegs.length && visit.preSegs[0][0] === 'drive') why = `${visit.unit} is driving to it.`;
+          else if (visit.preSegs.length) why = `${visit.unit} refills first so it has enough fuel.`;
           const landed = visit.ready - visit.coolDown;
           if (visit.sortieMinutes && landed - visit.sortieMinutes < day) {
             const from = landed - visit.sortieMinutes;
@@ -2629,7 +2660,8 @@
     if (used.has('flying')) legend.push(swatch('background: #c3b4ea', 'Aircraft flying its sortie'));
     if (used.has('cooling')) legend.push(swatch('background: #9fd3c7', 'Aircraft cooling down before its next load'));
     if (used.has('waiting')) legend.push('<li><span class="swatch waiting"></span>Waiting for equipment</li>');
-    if (used.has('movement')) legend.push('<li><span class="swatch movement-swatch"></span>Movement to the next aircraft (no time assigned)</li>');
+    if (used.has('movement')) legend.push('<li><span class="swatch movement-swatch"></span>Movement to the next aircraft (no time entered)</li>');
+    if (used.has('driving')) legend.push('<li><span class="swatch" style="background: #d9b98a"></span>Driving to the aircraft</li>');
     legend.push('<li><span class="swatch available-swatch"></span>People available</li>');
     legend.push(swatch('background: #f0a23a; width: 3px', 'Clock of "How everything is moving" (click the timeline to move it)'));
     if (legend_target) legend.push(swatch('background: #8fd19e', 'All N loads fueled'));
@@ -2640,7 +2672,8 @@
   // "How everything is moving": the same schedule as the timeline, replayed minute by minute on a map.
   // Where each piece of equipment is at a minute comes from its steps:
   // at the aircraft, driving to the fillstand, at the fillstand, or driving back.
-  const AT_AIRCRAFT = 0, PUMPING = 1, DRIVE_TO = 2, AT_FILLSTAND = 3, DRIVE_BACK = 4;
+  const AT_AIRCRAFT = 0, PUMPING = 1, DRIVE_TO = 2, AT_FILLSTAND = 3, DRIVE_BACK = 4, DRIVING = 5;
+  const routeColors = { hydrant: '#5DCAA5', truck: '#f0a23a' };
   const MARKER_W = 88, MARKER_H = 20, MARKER_GAP = 18;
   const stepColors = { setup: '#e6eef4', pump: '#5fb0e6', trip: '#c9a14a', idle: '#6f8a9e' };
   let moving = null;
@@ -2652,6 +2685,7 @@
 
   function stepWhere([kind, , label]) {
     if (kind === 'pumping') return PUMPING;
+    if (kind === 'drive') return DRIVING;
     if (label.startsWith('Drive to')) return DRIVE_TO;
     if (label.startsWith('Drive back')) return DRIVE_BACK;
     if (isRefillStep(kind)) return AT_FILLSTAND;
@@ -2723,6 +2757,7 @@
     moving = {
       tails, loadsPerTail, done, end, steps, units, log, aircraftSteps,
       capacity: units.map((label) => (unitInfo[label] && unitInfo[label].isTruck ? unitInfo[label].capacity : 0)),
+      hydrantFed: units.map((label) => Boolean(unitInfo[label] && unitInfo[label].hydrantFed)),
       fillstands: result.fillstand ? result.fillstand.units : 0,
       totalLoads: result.totalLoads,
       logKey: '',
@@ -2744,9 +2779,15 @@
     const svg = document.getElementById('move-map');
     const width = Math.max(560, svg.clientWidth || 800);
     const truckCount = moving.capacity.filter((capacity) => capacity > 0).length;
-    const perStand = moving.fillstands ? Math.ceil(truckCount / moving.fillstands) : 0;
+    // Fillstands only matter to trucks.
+    const fillstands = truckCount ? moving.fillstands : 0;
+    const perStand = fillstands ? Math.ceil(truckCount / fillstands) : 0;
     const standGap = Math.max(70, 36 + perStand * (MARKER_H + MARKER_GAP));
-    const left = moving.fillstands ? MARKER_W + 40 : 10;
+    // Equipment that never goes to a fillstand (R-12s, hose carts, FORCE) starts the day in the parking area.
+    // Without a fillstand, trucks start there too.
+    const parkedCount = fillstands ? moving.capacity.filter((capacity) => !capacity).length : moving.capacity.length;
+    const left = fillstands || parkedCount ? MARKER_W + 40 : 10;
+    const usesHydrants = moving.hydrantFed.some(Boolean);
     const tileW = 64, tileH = 44, colW = MARKER_W + 14;
     const rowH = tileH + 24 + 2 * (MARKER_H + MARKER_GAP) + 16;
     const perRow = Math.max(1, Math.floor((width - left - 10) / colW));
@@ -2766,14 +2807,18 @@
       y += 8 + Math.ceil(ofType.length / perRow) * rowH;
     });
     const fillstandSpots = [];
-    for (let i = 0; i < moving.fillstands; i++) {
-      const fy = 26 + i * standGap;
+    if (fillstands) html += `<text x="14" y="18" font-size="11" font-weight="700" fill="${routeColors.truck}">Where trucks refill</text>`;
+    for (let i = 0; i < fillstands; i++) {
+      const fy = 40 + i * standGap;
       fillstandSpots.push({ x: 14 + MARKER_W / 2, y: fy });
       html += `<rect x="14" y="${fy - 13}" width="${MARKER_W}" height="26" rx="3" fill="#183b52" stroke="#3b6683"/>` +
         iconSvg('fillstand', 14, '#b8cad7', 18, fy - 7) +
         `<text x="${21 + MARKER_W / 2}" y="${fy + 4}" text-anchor="middle" font-size="12" fill="#b8cad7">Fillstand #${i + 1}</text>`;
     }
-    const height = Math.max(y, moving.fillstands * standGap + 10) + 70;
+    const parking = parkedCount ? { x: 14 + MARKER_W / 2, y: 40 + fillstands * standGap + 20 } : null;
+    if (parking) html += `<text x="14" y="${parking.y + 4}" font-size="11" font-weight="700" fill="#b8cad7">Equipment parking</text>`;
+    const leftHeight = parking ? parking.y + parkedCount * (MARKER_H + MARKER_GAP) + 10 : fillstands * standGap + 24;
+    const height = Math.max(y, leftHeight) + 70;
     moving.notWorkingY = height - 60;
     html += '<g class="move-not-working"></g>';
     moving.tails.forEach((tail, i) => {
@@ -2784,7 +2829,9 @@
         iconSvg(aircraftIcon(tail.split(' #')[0]), 14, '#9db3c4', x - tileW / 2 + 2, cy - tileH / 2 + 2) +
         `<text x="${x}" y="${cy - 6}" text-anchor="middle" font-size="12" font-weight="700" fill="#e6eef4">#${tail.split('#')[1]}</text>` +
         `<text class="move-count" x="${x}" y="${cy + 9}" text-anchor="middle" font-size="11" fill="#9db3c4"></text>` +
-        `<rect class="move-fuel" x="${x - tileW / 2 + 4}" y="${cy + tileH / 2 - 7}" width="0" height="4" fill="#5fb0e6"/></g>`;
+        `<rect class="move-fuel" x="${x - tileW / 2 + 4}" y="${cy + tileH / 2 - 7}" width="0" height="4" fill="#5fb0e6"/>` +
+        (usesHydrants ? `<rect x="${x + tileW / 2 + 3}" y="${cy + tileH / 2 - 8}" width="8" height="8" rx="1" fill="${routeColors.hydrant}"/>` : '') +
+        '</g>';
     });
     moving.units.forEach((label, k) => {
       // Short name on the map: "Hose Cart (MH-2 Series) #1 · hose 2" -> "MH-2 #1", "R-11 #3" stays.
@@ -2794,7 +2841,8 @@
           `<rect class="move-gauge" x="${-MARKER_W / 2 + 6}" y="${MARKER_H / 2 + 1}" width="0" height="3" fill="#4cc38a"/>`
         : '';
       html += `<g class="move-unit clickable" data-follow="unit" data-key="${label}">` +
-        `<rect class="move-body" x="${-MARKER_W / 2}" y="${-MARKER_H / 2}" width="${MARKER_W}" height="${MARKER_H}" rx="10" fill="#e6eef4"/>` +
+        `<rect class="move-body" x="${-MARKER_W / 2}" y="${-MARKER_H / 2}" width="${MARKER_W}" height="${MARKER_H}" rx="10" fill="#e6eef4" ` +
+        `stroke="${moving.hydrantFed[k] ? routeColors.hydrant : moving.capacity[k] ? routeColors.truck : 'none'}" stroke-width="2"/>` +
         iconSvg(equipmentIcon(label), 14, '#0f2433', -MARKER_W / 2 + 4, -7) +
         `<text y="4" text-anchor="middle" font-size="11" font-weight="700" fill="#0f2433">${short}</text>` +
         `<g class="move-step-icon"></g><g class="move-crew"></g>${gauge}</g>`;
@@ -2804,18 +2852,23 @@
     moving.spots = spots;
     moving.perStand = Math.max(1, perStand);
     moving.fillstandSpots = fillstandSpots;
+    moving.parking = parking;
     const legend = [
       `<li><span class="swatch" style="background: ${stepColors.setup}"></span>Cool down, position, bond, hookup, unhooking, stow</li>`,
       `<li><span class="swatch" style="background: ${stepColors.pump}"></span>Pumping (each blue line is a hose)</li>`,
     ];
-    if (moving.units.some((label) => moving.steps[label].some((step) => step.where === DRIVE_TO))) {
-      legend.push(`<li><span class="swatch" style="background: ${stepColors.trip}"></span>Truck driving to, at, or back from the fillstand</li>`);
+    if (moving.units.some((label) => moving.steps[label].some((step) => step.where === DRIVE_TO || step.where === DRIVING))) {
+      legend.push(`<li><span class="swatch" style="background: ${stepColors.trip}"></span>Driving, or at the fillstand</li>`);
     }
     if (moving.capacity.some((capacity) => capacity > 0)) {
       legend.push('<li><span class="swatch" style="background: #4cc38a"></span>Fuel in the truck</li>');
     }
     legend.push(`<li><span class="swatch" style="background: ${stepColors.idle}"></span>Waiting for its next aircraft</li>`);
-    legend.push('<li>Click an aircraft or a piece of equipment to follow it. No time has been assigned to movement between aircraft, so equipment slides there on screen without using any time.</li>');
+    if (usesHydrants) {
+      legend.push(`<li><span class="swatch" style="border: 2px solid ${routeColors.hydrant}"></span>Hydrant equipment (connects at the hydrant pit beside each aircraft, the small square)</li>`);
+    }
+    if (truckCount) legend.push(`<li><span class="swatch" style="border: 2px solid ${routeColors.truck}"></span>Truck (refills at a fillstand)</li>`);
+    legend.push('<li>Click an aircraft or a piece of equipment to follow it. Equipment starts the day at its fillstand or in the parking area. Drives use the times entered for the equipment; a blank time takes no time, so the equipment slides there on screen.</li>');
     document.getElementById('move-legend').innerHTML = legend.join('');
     // The key names only the icons on this map.
     const stepsUsed = [...moving.units.flatMap((label) => moving.steps[label]), ...moving.aircraftSteps.flat()]
@@ -2862,9 +2915,10 @@
     const pumpedInto = moving.tails.map(() => []);
     let pumpingNow = 0;
     let refills = 0;
+    const byRoute = { hydrantPumping: 0, truckPumping: 0, truckRefilling: 0 };
     const states = moving.units.map((label, k) => {
       const list = moving.steps[label];
-      const state = { place: 'aircraft', aircraft: list[0].aircraft, current: null, part: 0, fuel: moving.capacity[k] };
+      const state = { place: 'home', aircraft: list[0].aircraft, current: null, part: 0, fuel: moving.capacity[k] };
       for (const step of list) {
         if (step.from > t) break;
         const part = Math.min(1, (t - step.from) / Math.max(1, step.to - step.from));
@@ -2882,14 +2936,20 @@
         }
         state.current = step;
         state.part = part;
-        state.from = state.place === 'fillstand' ? 'fillstand' : 'aircraft';
+        state.from = state.place === 'aircraft' ? 'aircraft' : state.place;
         state.fromAircraft = state.aircraft;
         state.aircraft = step.aircraft;
         if (step.where === DRIVE_TO) state.place = 'toFillstand';
         else if (step.where === AT_FILLSTAND) state.place = 'fillstand';
         else if (step.where === DRIVE_BACK) state.place = 'back';
+        else if (step.where === DRIVING) state.place = 'driving';
         else state.place = 'aircraft';
-        if (step.where === PUMPING) pumpingNow += 1;
+        if (step.where === PUMPING) {
+          pumpingNow += 1;
+          if (moving.hydrantFed[k]) byRoute.hydrantPumping += 1;
+          else if (moving.capacity[k]) byRoute.truckPumping += 1;
+        }
+        if (['toFillstand', 'fillstand', 'back'].includes(state.place)) byRoute.truckRefilling += 1;
         break;
       }
       return state;
@@ -2908,9 +2968,17 @@
       const spot = moving.fillstandSpots[standOf(k)] || { x: 60, y: 26 };
       return [spot.x, spot.y + 18 + MARKER_H / 2 + slot * (MARKER_H + MARKER_GAP)];
     };
+    const parkingSpot = (slot) => {
+      const spot = moving.parking || { x: 60, y: 26 };
+      return [spot.x, spot.y + 18 + MARKER_H / 2 + slot * (MARKER_H + MARKER_GAP)];
+    };
+    // Trucks start the day at their fillstand, everything else in the parking area.
+    const startsAtStand = (k) => moving.capacity[k] > 0 && moving.fillstandSpots.length > 0;
+    const homeSpot = (k, slot) => (startsAtStand(k) ? standSpot(k, slot) : parkingSpot(slot));
     const parked = states.map((state, k) => {
       if (state.place === 'aircraft') return aircraftSpot(state.aircraft, nextSlot(`a${state.aircraft}`));
       if (state.place === 'fillstand') return standSpot(k, nextSlot(`f${standOf(k)}`));
+      if (state.place === 'home') return startsAtStand(k) ? standSpot(k, nextSlot(`f${standOf(k)}`)) : parkingSpot(nextSlot('parking'));
       return null;
     });
     const between = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
@@ -2919,11 +2987,13 @@
     moving.units.forEach((label, k) => {
       const state = states[k];
       let pos = parked[k];
+      const startOf = () => (state.from === 'aircraft' ? aircraftSpot(state.fromAircraft, 0) : homeSpot(k, 0));
       if (state.place === 'toFillstand') {
-        const start = state.from === 'fillstand' ? standSpot(k, 0) : aircraftSpot(state.fromAircraft, 0);
-        pos = between(start, standSpot(k, 0), state.part);
+        pos = between(startOf(), standSpot(k, 0), state.part);
       } else if (state.place === 'back') {
         pos = between(standSpot(k, 0), aircraftSpot(state.aircraft, 0), state.part);
+      } else if (state.place === 'driving') {
+        pos = between(startOf(), aircraftSpot(state.aircraft, 0), state.part);
       }
       const current = state.current;
       const group = current ? stepGroup(current.where) : 'idle';
@@ -2938,8 +3008,8 @@
         }
       }
       const el = unitEls[k];
-      // Moving to the next aircraft has no time, so a parked marker glides there on screen instead of jumping.
-      // Trips to and from the fillstand follow the clock instead.
+      // A drive with no time entered still glides on screen instead of jumping. Timed drives and trips to and
+      // from the fillstand follow the clock instead.
       el.classList.toggle('slide', state.place === 'aircraft');
       el.style.transform = `translate(${pos[0].toFixed(1)}px, ${pos[1].toFixed(1)}px)`;
       el.querySelector('.move-body').setAttribute('fill', stepColors[group]);
@@ -3025,6 +3095,8 @@
       `<span>Loads fueled<strong>${loadsFueled} of ${moving.totalLoads}</strong></span>` +
       `<span>Truck refills<strong>${refills}</strong></span>` +
       `<span>Pumping now<strong>${pumpingNow}</strong></span>` +
+      `<span>Hydrant<strong>${byRoute.hydrantPumping} pumping</strong></span>` +
+      `<span>Trucks<strong>${byRoute.truckPumping} pumping, ${byRoute.truckRefilling} refilling</strong></span>` +
       `<span>People working now<strong>${peopleWorking} of ${moving.available}</strong></span>`;
     drawChangeAndLog(t, states);
     drawFollow(t, states);

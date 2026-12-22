@@ -681,6 +681,9 @@
 .fueling-layout .refill {
   background: #c9a14a;
 }
+.fueling-layout .driving {
+  background: #d9b98a;
+}
 .fueling-layout .flying {
   background: #c3b4ea;
 }

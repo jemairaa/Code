@@ -54,7 +54,7 @@ export const iconNames = {
   pumping: 'Pumping',
   unhooking: 'Unhooking',
   stow: 'Stow',
-  drive: 'Driving to or from the fillstand',
+  drive: 'Driving',
   fill: 'Filling at the fillstand',
   wait: 'Waiting',
 };
@@ -92,6 +92,7 @@ export function stepIcon(stepName) {
     ['Unhooking', 'unhooking'],
     ['Stow', 'stow'],
     ['Drive', 'drive'],
+    ['Move', 'drive'],
     ['Fill', 'fill'],
     ['Flying', 'flying'],
   ];
