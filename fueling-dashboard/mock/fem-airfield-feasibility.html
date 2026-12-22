@@ -1049,7 +1049,9 @@
   const hasHydrants = 'hydrants';
   const noEquipmentFits = 'No staffed equipment is compatible with this aircraft';
   const planNothing = ['manual (over-wing delivery from drums)', 'no capablity', 'unknown'];
-  const hydrantEquipment = ['Hydrant pit', 'R-12', 'Hose Cart (MH-2 Series)'];
+  // fuel_airfield_points names hydrant pits either way.
+  const hydrantPits = ['Hydrant pit', 'Type III hydrant'];
+  const hydrantEquipment = [...hydrantPits, 'R-12', 'Hose Cart (MH-2 Series)'];
 
   function dispensingMethod(airfield) {
     const value = airfield && airfield.fuelDispensingMethod;
@@ -1065,7 +1067,7 @@
   }
 
   const equipmentCatalog = {
-    'Hydrant': ['Hydrant pit'],
+    'Hydrant': ['Hydrant pit', 'Type III hydrant'],
     'Fuel servicing vehicles': ['R-9', 'R-11', 'R-12'],
     'Fillstands': ['Fillstand'],
     'Hose carts': ['Hose Cart (MH-2 Series)'],
@@ -1456,7 +1458,7 @@
     const airfield = currentAirfield();
     const rows = equipmentTheAirfieldAllows(equipmentRows(), airfield);
     const fillstand = rows.find((row) => row.category === 'Fillstands' && row.units > 0 && row.gpm > 0);
-    const pits = rows.filter((row) => row.name === 'Hydrant pit').reduce((sum, row) => sum + row.units, 0);
+    const pits = rows.filter((row) => hydrantPits.includes(row.name)).reduce((sum, row) => sum + row.units, 0);
     const missingInputs = [];
 
     // Each piece of equipment is one "piece" for staffing. A hose cart with a Y-adapter can fuel two aircraft
@@ -1506,7 +1508,7 @@
 
     // Hydrant equipment takes its fuel from one pit, so it can't pump faster than the pit. A blank pit GPM sets no
     // limit.
-    const pitGpm = Math.max(0, ...rows.filter((row) => row.name === 'Hydrant pit' && row.units > 0).map((row) => row.gpm));
+    const pitGpm = Math.max(0, ...rows.filter((row) => hydrantPits.includes(row.name) && row.units > 0).map((row) => row.gpm));
     if (pitGpm > 0) {
       pieces.filter((piece) => piece.hydrantFed).forEach((piece) => {
         piece.gpm = Math.min(piece.gpm, pitGpm);
