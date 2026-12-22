@@ -13,6 +13,8 @@ METHOD_EQUIPMENT = {
     "force": [],
     "all": ["R-9", "R-11", "R-12", "Hose Cart (MH-2 Series)"],
 }
+# fuel_airfield_points names hydrant pits either way.
+HYDRANT_PITS = ["Hydrant pit", "Type III hydrant"]
 HYDRANT_FED = ["R-12", "Hose Cart (MH-2 Series)"]
 # Values of the airfield's fuel_dispensing_method. Fuel servicing vehicles and FORCE can be brought in anywhere,
 # hydrant equipment only works where the airfield has hydrants, and PLAN_NOTHING values mean nothing is planned.
@@ -192,7 +194,7 @@ def equipment_the_airfield_allows(rows, airfield):
     if how in PLAN_NOTHING:
         return []
     if how != HAS_HYDRANTS:
-        return [row for row in rows if row["name"] != "Hydrant pit" and row["name"] not in HYDRANT_FED]
+        return [row for row in rows if row["name"] not in HYDRANT_PITS and row["name"] not in HYDRANT_FED]
     return rows
 
 
@@ -678,12 +680,12 @@ def build_schedule(method, plan, inputs):
     fillstand = next(
         (row for row in rows if row["category"] == "Fillstands" and row["units"] > 0 and row["gpm"] > 0), None
     )
-    pits = sum(row["units"] for row in rows if row["name"] == "Hydrant pit")
+    pits = sum(row["units"] for row in rows if row["name"] in HYDRANT_PITS)
     pieces, missing_inputs, force_incomplete = make_pieces(method, rows)
 
     # Hydrant equipment takes its fuel from one pit, so it can't pump faster than the pit. A blank pit GPM sets no
     # limit.
-    pit_gpm = max((row["gpm"] for row in rows if row["name"] == "Hydrant pit" and row["units"] > 0), default=0)
+    pit_gpm = max((row["gpm"] for row in rows if row["name"] in HYDRANT_PITS and row["units"] > 0), default=0)
     if pit_gpm > 0:
         for piece in pieces:
             if piece["hydrant_fed"]:

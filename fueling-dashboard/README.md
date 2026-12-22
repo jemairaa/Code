@@ -111,6 +111,10 @@ and key column are confirmed.
 - Hydrant equipment without a free hydrant pit gets no crew, so that crew goes to the next piece of equipment.
 - FORCE pumps at the lowest max GPM of its four parts (bladder, R-18, R-19, R-20).
 - R-12s and hose carts pump no faster than the hydrant pit's max GPM, since each takes its fuel from one pit.
+- "Hydrant pit" and "Type III hydrant" rows both count as hydrant pits.
+- C-300, Ground fuel truck and R-13 (C-303) carry ground fuel only. The Equipment step lists them under "Ground fuel
+  only" and the plan doesn't use them. Other equipment the plan doesn't know, such as pumps, is listed under "not
+  used by the plan yet".
 - The number of fillstands isn't used, only fillstand GPM, so trucks never wait in line to refill.
 - Moving between aircraft takes no time yet.
 - The Equipment step no longer shows connections per unit or max GPM per connection. The values from
