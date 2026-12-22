@@ -702,7 +702,7 @@
     return [
       {
         category: 'Hydrant',
-        items: [{ name: 'Hydrant pit', units: e.pits, connections: 1, unitGpm: 600, connectionGpm: 600, capacity: '', times: hydrantTimes }],
+        items: [{ name: e.pitName || 'Hydrant pit', units: e.pits, connections: 1, unitGpm: 600, connectionGpm: 600, capacity: '', times: hydrantTimes }],
       },
       {
         category: 'Fuel servicing vehicles',
@@ -736,6 +736,32 @@
   // Built when the page starts, after the equipment times above are defined.
   function makeExamples() {
     return [
+    {
+      // Equipment counts and people from the 21 Dec screenshot of the real data. The F-16 here is the mockup's
+      // sample F-16 (the screenshot had F-16C). Pumps, C-300s, the ground fuel truck and the R-13 aren't used by
+      // the plan, so they are left out.
+      name: 'From the 21 Dec screenshot: 18 F-16s, 30 people',
+      airfield: 'Sample Air Base North', method: 'all', perEquipment: 3,
+      aircraft: [{ name: 'F-16', quantity: 18, sorties: 1, coolDown: 20 }],
+      equipment: equipmentSetup({
+        pits: 67, pitName: 'Type III hydrant', r9: 0, r11: 33, r12: 14, fillstands: 4, fillstandGpm: 400, hoseCarts: 0,
+      }),
+      people: { 'Servicing crew member': 10, 'Refueling operator': 10, 'Fuel servicing equipment operator': 10 },
+    },
+    {
+      // Same equipment and people as the screenshot example, with many more aircraft to push the plan hard.
+      name: 'Stress test: 60 aircraft, 156 loads, screenshot equipment',
+      airfield: 'Sample Air Base North', method: 'all', perEquipment: 3,
+      aircraft: [
+        { name: 'F-16', quantity: 48, sorties: 3, coolDown: 20 },
+        { name: 'C-17', quantity: 8, sorties: 1, coolDown: 30 },
+        { name: 'KC-135R', quantity: 4, sorties: 1, coolDown: 25 },
+      ],
+      equipment: equipmentSetup({
+        pits: 67, pitName: 'Type III hydrant', r9: 0, r11: 33, r12: 14, fillstands: 4, fillstandGpm: 400, hoseCarts: 0,
+      }),
+      people: { 'Servicing crew member': 10, 'Refueling operator': 10, 'Fuel servicing equipment operator': 10 },
+    },
     {
       name: 'Short on people: 3 people, 1 truck runs',
       airfield: 'Sample Air Base North', method: 'trucks', perEquipment: 3,
