@@ -678,7 +678,7 @@
     {
       category: 'FORCE',
       items: [
-        { name: 'Bladder', units: 0, connections: '', unitGpm: '', connectionGpm: '', capacity: '' },
+        { name: 'Bladder', units: 0, connections: '', unitGpm: 600, connectionGpm: '', capacity: '' },
         { name: 'R-18 pumping unit', units: 0, connections: '', unitGpm: 600, connectionGpm: '', capacity: '' },
         { name: 'R-19 filter separator', units: 0, connections: '', unitGpm: 600, connectionGpm: '', capacity: '' },
         { name: 'R-20 servicing platform', units: 0, connections: 2, unitGpm: 600, connectionGpm: 300, capacity: '' },
@@ -724,7 +724,7 @@
       {
         category: 'FORCE',
         items: [
-          { name: 'Bladder', units: e.force || 0, connections: '', unitGpm: '', connectionGpm: '', capacity: '' },
+          { name: 'Bladder', units: e.force || 0, connections: '', unitGpm: 600, connectionGpm: '', capacity: '' },
           { name: 'R-18 pumping unit', units: e.force || 0, connections: '', unitGpm: 600, connectionGpm: '', capacity: '' },
           { name: 'R-19 filter separator', units: e.force || 0, connections: '', unitGpm: 600, connectionGpm: '', capacity: '' },
           { name: 'R-20 servicing platform', units: e.force || 0, connections: 2, unitGpm: 600, connectionGpm: 300, capacity: '',
@@ -764,6 +764,86 @@
         truckTimes: { driveOut: 5, move: 3 }, hydrantTimes: { driveOut: 5, move: 3 },
       }),
       people: { 'Servicing crew member': 10, 'Refueling operator': 10, 'Fuel servicing equipment operator': 10 },
+    },
+    {
+      name: 'Hydrant only, short on pits: 12 R-12s on 6 pits',
+      airfield: 'Sample Air Base Central', method: 'hydrant', perEquipment: 3,
+      aircraft: [
+        { name: 'F-35', quantity: 10, sorties: 2, coolDown: 20 },
+        { name: 'C-130', quantity: 4, sorties: 2, coolDown: 20 },
+      ],
+      equipment: equipmentSetup({ pits: 6, r9: 0, r11: 0, r12: 12, fillstands: 0, hoseCarts: 0 }),
+      people: { 'Hydrant Servicing Vehicle operator': 12, 'Aircraft servicing supervisor': 12, 'Aircraft servicing crew': 12 },
+    },
+    {
+      name: 'Trucks with no fillstand: they run dry',
+      airfield: 'Sample Air Base East', method: 'trucks', perEquipment: 3,
+      aircraft: [
+        { name: 'KC-135R', quantity: 3, sorties: 1, coolDown: 25 },
+        { name: 'F-16', quantity: 6, sorties: 2, coolDown: 15 },
+      ],
+      equipment: equipmentSetup({ pits: 0, r9: 0, r11: 4, r12: 0, fillstands: 0, hoseCarts: 0 }),
+      people: { 'Servicing crew member': 4, 'Refueling operator': 4, 'Fuel servicing equipment operator': 4 },
+    },
+    {
+      name: 'Long drives on a big airfield',
+      airfield: 'Sample Air Base West', method: 'trucks', perEquipment: 3,
+      aircraft: [
+        { name: 'C-17', quantity: 3, sorties: 1, coolDown: 30 },
+        { name: 'C-130', quantity: 6, sorties: 2, coolDown: 20 },
+        { name: 'KC-135R', quantity: 2, sorties: 1, coolDown: 25 },
+      ],
+      equipment: equipmentSetup({
+        pits: 0, r9: 0, r11: 6, r12: 0, fillstands: 2, hoseCarts: 0,
+        truckTimes: { driveOut: 15, move: 10, driveTo: 20 },
+      }),
+      people: { 'Servicing crew member': 6, 'Refueling operator': 6, 'Fuel servicing equipment operator': 6 },
+    },
+    {
+      name: 'Big tankers and C-5s: two R-11s per aircraft',
+      airfield: 'Sample Air Base East', method: 'trucks', perEquipment: 3,
+      aircraft: [
+        { name: 'KC-135R', quantity: 6, sorties: 1, coolDown: 25 },
+        { name: 'C-5', quantity: 3, sorties: 1, coolDown: 40 },
+      ],
+      equipment: equipmentSetup({ pits: 0, r9: 0, r11: 10, r12: 0, fillstands: 3, hoseCarts: 0 }),
+      people: { 'Servicing crew member': 10, 'Refueling operator': 10, 'Fuel servicing equipment operator': 10 },
+    },
+    {
+      name: 'Every method at once: hydrant, trucks, hose carts and FORCE',
+      airfield: 'Sample Air Base North', method: 'all', perEquipment: 3,
+      aircraft: [
+        { name: 'F-16', quantity: 12, sorties: 2, coolDown: 20 },
+        { name: 'C-17', quantity: 3, sorties: 1, coolDown: 30 },
+        { name: 'KC-135R', quantity: 2, sorties: 1, coolDown: 25 },
+      ],
+      equipment: equipmentSetup({ pits: 10, r9: 0, r11: 4, r12: 4, fillstands: 2, hoseCarts: 2, force: 2 }),
+      people: { 'Servicing crew member': 15, 'Refueling operator': 15, 'Fuel servicing equipment operator': 15 },
+    },
+    {
+      name: 'Fighter surge: 4 sorties each, short turns',
+      airfield: 'Sample Air Base North', method: 'all', perEquipment: 3,
+      aircraft: [{ name: 'F-16', quantity: 24, sorties: 4, sortieMinutes: 45, coolDown: 10 }],
+      equipment: equipmentSetup({ pits: 8, r9: 0, r11: 8, r12: 4, fillstands: 2, hoseCarts: 0 }),
+      people: { 'Servicing crew member': 8, 'Refueling operator': 8, 'Fuel servicing equipment operator': 8 },
+    },
+    {
+      name: 'By priority: tankers first, then fighters, then airlift',
+      airfield: 'Sample Air Base East', method: 'trucks', perEquipment: 3, fuelingOrder: 'manual',
+      aircraft: [
+        { name: 'KC-135R', quantity: 4, sorties: 2, coolDown: 25, priority: 1 },
+        { name: 'F-16', quantity: 10, sorties: 2, coolDown: 15, priority: 2 },
+        { name: 'C-17', quantity: 2, sorties: 1, coolDown: 30, priority: 3 },
+      ],
+      equipment: equipmentSetup({ pits: 0, r9: 0, r11: 8, r12: 0, fillstands: 2, hoseCarts: 0 }),
+      people: { 'Servicing crew member': 8, 'Refueling operator': 8, 'Fuel servicing equipment operator': 8 },
+    },
+    {
+      name: 'Small field: 20,000 gal on hand, C-130s',
+      airfield: 'Sample Field South', method: 'trucks', perEquipment: 3,
+      aircraft: [{ name: 'C-130', quantity: 6, sorties: 2, coolDown: 20 }],
+      equipment: equipmentSetup({ pits: 0, r9: 2, r11: 1, r12: 0, fillstands: 1, hoseCarts: 0 }),
+      people: { 'Servicing crew member': 3, 'Refueling operator': 3, 'Fuel servicing equipment operator': 3 },
     },
     {
       name: 'Short on people: 3 people, 1 truck runs',
@@ -862,6 +942,7 @@
 
   function loadExample(example) {
     document.getElementById('airfield').value = example.airfield;
+    document.getElementById('fueling-order').value = example.fuelingOrder || 'auto';
     document.getElementById('aircraft-rows').innerHTML = '';
     example.aircraft.forEach(addAircraftRow);
     document.getElementById('equipment-categories').innerHTML = '';
