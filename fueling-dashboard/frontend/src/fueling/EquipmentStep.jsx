@@ -1,7 +1,7 @@
 import StepBox from './StepBox';
 import { newId } from './format';
-import { hasNoHydrant, hydrantEquipment, noneCanUse, whoCantUse } from './equipment';
-import { defaultTimes, equipmentGroups, timeFields, truckOnlyFields } from './reference';
+import { hasNoHydrant, hydrantEquipment, hydrantPits, noneCanUse, whoCantUse } from './equipment';
+import { defaultTimes, equipmentGroups, groundFuelEquipment, timeFields, truckOnlyFields } from './reference';
 
 const columnNames = { units: 'Units', gpm: 'Max GPM per unit', capacity: 'Capacity (gal)' };
 
@@ -32,8 +32,8 @@ function TimesBox({ category, times, onChange }) {
 }
 
 function hydrantNote(items) {
-  const pit = items.find((item) => item.name === 'Hydrant pit' && inUse(item) && number(item.gpm) > 0);
-  const feeders = items.filter((item) => item.name !== 'Hydrant pit' && inUse(item) && number(item.gpm) > 0);
+  const pit = items.find((item) => hydrantPits.includes(item.name) && inUse(item) && number(item.gpm) > 0);
+  const feeders = items.filter((item) => !hydrantPits.includes(item.name) && inUse(item) && number(item.gpm) > 0);
   if (!pit || feeders.length === 0) return '';
   const fastest = feeders.reduce((best, item) => (number(item.gpm) > number(best.gpm) ? item : best));
   const limit = Math.min(number(pit.gpm), number(fastest.gpm));
@@ -60,8 +60,11 @@ function forceNote(items) {
 
 const groupNotes = { Hydrant: hydrantNote, 'Truck / refueler': truckNote, FORCE: forceNote };
 
-export default function EquipmentStep({ airfield, equipment, onChange, aircraftNames, aircraftTypes }) {
+export default function EquipmentStep({ airfield, equipment, otherEquipment, onChange, aircraftNames, aircraftTypes }) {
   const usedCategories = equipment.map((group) => group.category);
+  const named = (rows) => rows.map((row) => `${row.units} ${row.name}`);
+  const groundFuel = named(otherEquipment.filter((row) => groundFuelEquipment.includes(row.name)));
+  const notInPlan = named(otherEquipment.filter((row) => !groundFuelEquipment.includes(row.name)));
   const noHydrant = hasNoHydrant(airfield);
   const noHydrantHere = (name) => noHydrant && hydrantEquipment.includes(name);
   const onlyHydrant = (category) => equipmentGroups[category].names.every((name) => hydrantEquipment.includes(name));
@@ -307,6 +310,13 @@ export default function EquipmentStep({ airfield, equipment, onChange, aircraftN
       >
         + Add category
       </button>
+
+      {groundFuel.length > 0 && (
+        <p className="note">Ground fuel only, not used for aircraft: {groundFuel.join(', ')}</p>
+      )}
+      {notInPlan.length > 0 && (
+        <p className="note">At this airfield but not used by the plan yet: {notInPlan.join(', ')}</p>
+      )}
     </StepBox>
   );
 }

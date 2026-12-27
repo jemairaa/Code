@@ -2,6 +2,7 @@ from planner import (
     DAY,
     HAS_HYDRANTS,
     HYDRANT_FED,
+    HYDRANT_PITS,
     NO_EQUIPMENT_FITS,
     PLAN_NOTHING,
     best_schedule,
@@ -172,7 +173,7 @@ def check_dispensing(checks, inputs, method):
     hydrant_rows = [
         row
         for row in inputs["equipment"]
-        if row["units"] > 0 and (row["name"] == "Hydrant pit" or row["name"] in HYDRANT_FED)
+        if row["units"] > 0 and (row["name"] in HYDRANT_PITS or row["name"] in HYDRANT_FED)
     ]
     if how and how != HAS_HYDRANTS and hydrant_rows:
         text = (

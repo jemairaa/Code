@@ -14,7 +14,8 @@ export function itemKey(category, name) {
 
 // Fuel servicing vehicles and FORCE can be brought in, but a hydrant can't, so hydrant equipment only works where the
 // airfield's fuel_dispensing_method is "hydrants".
-export const hydrantEquipment = ['Hydrant pit', 'R-12', 'Hose Cart (MH-2 Series)'];
+export const hydrantPits = ['Hydrant pit', 'Type III hydrant'];
+export const hydrantEquipment = [...hydrantPits, 'R-12', 'Hose Cart (MH-2 Series)'];
 
 export function hasNoHydrant(airfield) {
   const how = airfield && airfield.dispensing_method ? airfield.dispensing_method.trim().toLowerCase() : '';

@@ -225,3 +225,11 @@ def test_hydrant_equipment_pumps_no_faster_than_its_pit():
     inputs = {**TANKER_SURGE, "equipment": [r12, pit]}
     schedule = build_schedule("hydrant", TRUCKS_PICK, inputs)
     assert [unit["lane_gpm"] for unit in schedule["units"]] == [600]
+
+
+def test_type_iii_hydrants_count_as_pits():
+    r12 = {**TANKER_SURGE["equipment"][1], "name": "R-12", "units": 1, "gpm": 1000, "connection_gpm": 1000}
+    pit = {**TANKER_SURGE["equipment"][2], "category": "Hydrant", "name": "Type III hydrant", "units": 1, "gpm": 600}
+    inputs = {**TANKER_SURGE, "equipment": [r12, pit]}
+    schedule = build_schedule("hydrant", TRUCKS_PICK, inputs)
+    assert [(unit["not_running"], unit["lane_gpm"]) for unit in schedule["units"]] == [("", 600)]

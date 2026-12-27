@@ -7,7 +7,7 @@ export const methods = [
 
 // Categories as fuel_airfield_points and the planner name them. The planner staffs equipment in this order.
 export const equipmentCatalog = {
-  Hydrant: ['Hydrant pit'],
+  Hydrant: ['Hydrant pit', 'Type III hydrant'],
   'Fuel servicing vehicles': ['R-9', 'R-11', 'R-12'],
   Fillstands: ['Fillstand'],
   'Hose carts': ['Hose Cart (MH-2 Series)'],
@@ -17,10 +17,13 @@ export const equipmentCatalog = {
 // Categories as the Equipment step shows them, with the columns each one needs. Trucks are the only equipment
 // that carries fuel, so only they have a capacity.
 export const equipmentGroups = {
-  Hydrant: { names: ['Hydrant pit', 'R-12', 'Hose Cart (MH-2 Series)'], columns: ['units', 'gpm'] },
+  Hydrant: { names: ['Hydrant pit', 'Type III hydrant', 'R-12', 'Hose Cart (MH-2 Series)'], columns: ['units', 'gpm'] },
   'Truck / refueler': { names: ['R-9', 'R-11', 'Fillstand'], columns: ['units', 'gpm', 'capacity'] },
   FORCE: { names: equipmentCatalog.FORCE, columns: ['units', 'gpm'] },
 };
+
+// Equipment in fuel_airfield_points that carries ground fuel only, so it never fuels aircraft.
+export const groundFuelEquipment = ['C-300', 'Ground fuel truck', 'R-13 (C-303)'];
 
 // Sample starting times in minutes, one set per category on screen.
 // Fillstands fill trucks, so they have no times of their own.

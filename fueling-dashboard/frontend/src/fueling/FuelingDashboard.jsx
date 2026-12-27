@@ -91,6 +91,7 @@ export default function FuelingDashboard() {
   const [airfield, setAirfield] = useState(null);
   const [aircraftRows, setAircraftRows] = useState([]);
   const [equipment, setEquipment] = useState([]);
+  const [otherEquipment, setOtherEquipment] = useState([]);
   const [people, setPeople] = useState(startingPeople);
   const [perEquipment, setPerEquipment] = useState(3);
   const [fuelingOrder, setFuelingOrder] = useState('auto');
@@ -108,11 +109,13 @@ export default function FuelingDashboard() {
     if (!icao) {
       setAirfield(null);
       setEquipment([]);
+      setOtherEquipment([]);
       return;
     }
     fetchAirfield(icao).then((data) => {
       setAirfield(data.airfield);
       setEquipment(equipmentFromData(data.equipment));
+      setOtherEquipment(data.equipment.filter((row) => !dataCategory(row.name) && row.units > 0));
     });
   }, [icao]);
 
@@ -157,6 +160,7 @@ export default function FuelingDashboard() {
         <EquipmentStep
           airfield={airfield}
           equipment={equipment}
+          otherEquipment={otherEquipment}
           onChange={setEquipment}
           aircraftNames={aircraftNames}
           aircraftTypes={aircraftTypes}
